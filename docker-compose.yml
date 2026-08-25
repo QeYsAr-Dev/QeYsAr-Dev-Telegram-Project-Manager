@@ -1,0 +1,9 @@
+﻿services:
+  telegram-project-manager:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: qeysar-dev-project-manager
+    env_file:
+      - .env
+    restart: unless-stopped

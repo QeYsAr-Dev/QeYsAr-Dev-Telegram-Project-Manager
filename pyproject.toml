@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qeysar-dev-telegram-project-manager"
+version = "0.1.0"
+description = "Professional Telegram bot for managing QeYsAr-Dev project posts and their GitHub and README buttons."
+readme = "README.md"
+requires-python = ">=3.13"
+license = { text = "MIT" }
+authors = [
+    { name = "QeYsAr-Dev" }
+]
+dependencies = [
+    "aiogram>=3.22,<4.0",
+    "python-dotenv>=1.1,<2.0",
+    "httpx>=0.28,<1.0",
+    "pydantic>=2.11,<3.0",
+    "pydantic-settings>=2.10,<3.0"
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.4,<10.0",
+    "pytest-asyncio>=1.1,<2.0",
+    "ruff>=0.12,<1.0",
+    "mypy>=1.17,<2.0"
+]
+
+[project.scripts]
+qeysar-bot = "bot.main:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
