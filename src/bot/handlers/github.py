@@ -11,12 +11,16 @@ from bot.services.github_service import (
 )
 from bot.services.registry_service import ProjectRegistry
 from bot.states import ProjectFlowStates
-from bot.validators.github_validator import is_valid_github_url
+from bot.validators.github_validator import (
+    is_valid_github_url,
+)
 
 router = Router()
 
 
-@router.message(ProjectFlowStates.waiting_for_github)
+@router.message(
+    ProjectFlowStates.waiting_for_github
+)
 async def github_handler(
     message: Message,
     state: FSMContext,
@@ -25,8 +29,10 @@ async def github_handler(
 
     if not is_valid_github_url(value):
         await message.answer(
-            "لینک GitHub معتبر نیست.\n"
-            "لطفاً لینک Repository را دوباره ارسال کنید."
+            "❌ <b>لینک GitHub معتبر نیست.</b>\n\n"
+            "📦 لطفاً لینک مستقیم <b>Repository</b> "
+            "را دوباره ارسال کن.",
+            parse_mode="HTML",
         )
         return
 
@@ -36,27 +42,35 @@ async def github_handler(
     registry = ProjectRegistry()
     existing = registry.get_by_github(value)
 
-    if existing and existing.post_url != current_post_url:
+    if (
+        existing
+        and existing.post_url != current_post_url
+    ):
         await message.answer(
-            "این لینک GitHub قبلاً برای پروژه دیگری ثبت شده است.\n"
-            "لطفاً Repository صحیح همین پروژه را ارسال کنید."
+            "♻️ <b>این Repository قبلاً ثبت شده است.</b>\n\n"
+            "لطفاً Repository صحیح همین پروژه را ارسال کن.",
+            parse_mode="HTML",
         )
         return
 
     service = GitHubService()
 
     try:
-        repository = await service.verify_repository(value)
+        repository = await service.verify_repository(
+            value
+        )
     except GitHubRepositoryNotFoundError:
         await message.answer(
-            "این Repository در GitHub پیدا نشد.\n"
-            "لطفاً لینک Repository صحیح را ارسال کنید."
+            "🔎 <b>Repository پیدا نشد.</b>\n\n"
+            "لطفاً لینک Repository صحیح را ارسال کن.",
+            parse_mode="HTML",
         )
         return
     except GitHubServiceError:
         await message.answer(
-            "بررسی Repository در GitHub انجام نشد.\n"
-            "لطفاً دوباره تلاش کنید."
+            "⚠️ <b>بررسی GitHub انجام نشد.</b>\n\n"
+            "لطفاً دوباره تلاش کن.",
+            parse_mode="HTML",
         )
         return
 
@@ -67,8 +81,16 @@ async def github_handler(
     )
 
     await message.answer(
-        "GitHub Repository با موفقیت تأیید شد.\n\n"
-        "حالا لینک README همین Repository را ارسال کنید."
+        "✅ <b>GitHub Repository تأیید شد!</b>\n\n"
+        f"📦 <b>Repository:</b> "
+        f"<code>{repository.name}</code>\n"
+        f"👤 <b>Owner:</b> "
+        f"<code>{repository.owner}</code>\n\n"
+        "📖 حالا <b>لینک README</b> همین Repository "
+        "را ارسال کن.",
+        parse_mode="HTML",
     )
 
-    await state.set_state(ProjectFlowStates.waiting_for_readme)
+    await state.set_state(
+        ProjectFlowStates.waiting_for_readme
+    )

@@ -8,3 +8,10 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+data/projects.json
+data/states.json
+
+# Runtime FSM data
+data/fsm.json
+data/test_fsm.json

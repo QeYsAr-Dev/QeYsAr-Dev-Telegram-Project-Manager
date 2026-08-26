@@ -2,33 +2,47 @@
 
 import asyncio
 
-from aiogram import Bot, Dispatcher
+from aiogram import Dispatcher
 
-from bot.config import get_settings
-from bot.handlers import (
-    errors_router,
-    github_router,
-    post_router,
-    readme_router,
-    start_router,
-)
+from bot.bot_factory import create_bot
+from bot.database import PersistentFileStorage
+from bot.services.handler_registration import register_handlers
+from bot.services.worker_poller import run_poller
+
+
+def build_dispatcher(
+    storage: PersistentFileStorage,
+) -> Dispatcher:
+    dispatcher = Dispatcher(
+        storage=storage,
+    )
+
+    register_handlers(dispatcher)
+
+    return dispatcher
 
 
 async def run() -> None:
+    from bot.config import get_settings
+
     settings = get_settings()
+    bot = create_bot()
 
-    bot = Bot(token=settings.bot_token)
-    dispatcher = Dispatcher()
+    storage = PersistentFileStorage(
+        "data/fsm.json",
+    )
 
-    dispatcher.include_router(start_router)
-    dispatcher.include_router(post_router)
-    dispatcher.include_router(github_router)
-    dispatcher.include_router(readme_router)
-    dispatcher.include_router(errors_router)
+    dispatcher = build_dispatcher(storage)
 
     try:
-        await dispatcher.start_polling(bot)
+        await run_poller(
+            bot=bot,
+            dispatcher=dispatcher,
+            relay_url=settings.telegram_relay_url,
+            relay_key=settings.telegram_relay_key,
+        )
     finally:
+        await storage.close()
         await bot.session.close()
 
 

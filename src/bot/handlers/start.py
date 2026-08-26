@@ -11,21 +11,34 @@ router = Router()
 
 
 @router.message(CommandStart())
-async def start_handler(message: Message, state: FSMContext) -> None:
+async def start_handler(
+    message: Message,
+    state: FSMContext,
+) -> None:
     await state.clear()
-    await state.set_state(ProjectFlowStates.waiting_for_post)
+    await state.set_state(
+        ProjectFlowStates.waiting_for_post
+    )
 
     await message.answer(
-        "سلام.\n\n"
-        "لینک پست Telegram پروژه را ارسال کنید."
+        "👋 <b>سلام! خوش اومدی 🌟</b>\n\n"
+        "🚀 برای شروع ثبت پروژه، "
+        "<b>لینک پست Telegram</b> پروژه رو ارسال کن.\n\n"
+        "💡 <i>لطفاً لینک مستقیم همان پست را بفرست.</i>",
+        parse_mode="HTML",
     )
 
 
 @router.message(Command("cancel"))
-async def cancel_handler(message: Message, state: FSMContext) -> None:
+async def cancel_handler(
+    message: Message,
+    state: FSMContext,
+) -> None:
     await state.clear()
 
     await message.answer(
-        "فرایند لغو شد.\n"
-        "برای شروع دوباره /start را ارسال کنید."
+        "❌ <b>فرایند لغو شد.</b>\n\n"
+        "برای شروع دوباره، "
+        "<code>/start</code> را ارسال کن.",
+        parse_mode="HTML",
     )

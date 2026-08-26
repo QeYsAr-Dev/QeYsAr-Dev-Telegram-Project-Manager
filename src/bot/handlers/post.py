@@ -4,18 +4,23 @@ from aiogram import Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
-from bot.services.post_service import TelegramService, TelegramServiceError
+from bot.services.post_service import (
+    TelegramAccessError,
+    TelegramService,
+)
 from bot.services.registry_service import ProjectRegistry
-from bot.states import ProjectFlowStates
-from bot.validators.telegram_validator import (
+from bot.services.telegram_service import (
     TelegramPostReferenceError,
     parse_telegram_post_url,
 )
+from bot.states import ProjectFlowStates
 
 router = Router()
 
 
-@router.message(ProjectFlowStates.waiting_for_post)
+@router.message(
+    ProjectFlowStates.waiting_for_post
+)
 async def post_handler(
     message: Message,
     state: FSMContext,
@@ -26,8 +31,10 @@ async def post_handler(
         post = parse_telegram_post_url(value)
     except TelegramPostReferenceError:
         await message.answer(
-            "لینک پست Telegram معتبر نیست.\n"
-            "لطفاً لینک مستقیم همان پست را دوباره ارسال کنید."
+            "❌ <b>لینک Telegram معتبر نیست.</b>\n\n"
+            "🔗 لطفاً لینک مستقیم همان پست را "
+            "دوباره ارسال کن.",
+            parse_mode="HTML",
         )
         return
 
@@ -38,30 +45,49 @@ async def post_handler(
     service = TelegramService(bot)
 
     try:
-        await service.verify_chat_access(post.chat_id)
-    except TelegramServiceError:
+        await service.verify_chat_access(
+            post.chat_id
+        )
+
+        chat = await bot.get_chat(
+            chat_id=post.chat_id
+        )
+    except TelegramAccessError:
         await message.answer(
-            "ربات به این کانال دسترسی لازم ندارد.\n"
-            "دسترسی ربات به کانال و امکان مدیریت پست را بررسی کنید."
+            "🚫 <b>دسترسی به پست Telegram انجام نشد.</b>\n\n"
+            "مطمئن شو ربات به کانال دسترسی لازم را دارد.",
+            parse_mode="HTML",
+        )
+        return
+    except Exception:
+        await message.answer(
+            "⚠️ <b>بررسی پست Telegram انجام نشد.</b>\n\n"
+            "لطفاً دوباره تلاش کن.",
+            parse_mode="HTML",
         )
         return
 
     await state.update_data(
         post_url=value,
-        chat_id=post.chat_id,
+        chat_id=chat.id,
         message_id=post.message_id,
     )
 
     if existing:
         await message.answer(
-            "این لینک پست قبلاً ثبت شده است.\n"
-            "امکان مدیریت و به‌روزرسانی همین پست وجود دارد.\n\n"
-            "حالا لینک GitHub Repository را ارسال کنید."
+            "♻️ <b>این پست قبلاً ثبت شده است.</b>\n\n"
+            "امکان به‌روزرسانی همین پروژه وجود دارد.\n\n"
+            "📦 حالا <b>لینک GitHub Repository</b> را ارسال کن.",
+            parse_mode="HTML",
         )
     else:
         await message.answer(
-            "پست Telegram با موفقیت دریافت و تأیید شد.\n\n"
-            "حالا لینک GitHub Repository را ارسال کنید."
+            "✅ <b>پست Telegram با موفقیت تأیید شد!</b>\n\n"
+            "📦 حالا <b>لینک GitHub Repository</b> "
+            "همین پروژه را ارسال کن.",
+            parse_mode="HTML",
         )
 
-    await state.set_state(ProjectFlowStates.waiting_for_github)
+    await state.set_state(
+        ProjectFlowStates.waiting_for_github
+    )

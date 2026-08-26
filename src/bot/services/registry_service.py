@@ -28,42 +28,81 @@ class ProjectNotFoundError(RegistryError):
 
 
 class ProjectRegistry:
-    def __init__(self, path: str | Path = "data/projects.json") -> None:
+    def __init__(
+        self,
+        path: str | Path = "data/projects.json",
+    ) -> None:
         self.path = Path(path)
         self._ensure_storage()
 
     def _ensure_storage(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
 
         if not self.path.exists():
             self._write([])
 
     def _read(self) -> list[Project]:
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise RegistryError(f"Unable to read registry: {self.path}") from exc
+            raw = json.loads(
+                self.path.read_text(
+                    encoding="utf-8-sig",
+                )
+            )
+        except (
+            OSError,
+            json.JSONDecodeError,
+        ) as exc:
+            raise RegistryError(
+                f"Unable to read registry: {self.path}"
+            ) from exc
 
-        if not isinstance(raw, dict) or not isinstance(raw.get("projects"), list):
-            raise RegistryError("Invalid registry format.")
+        if (
+            not isinstance(raw, dict)
+            or not isinstance(raw.get("projects"), list)
+        ):
+            raise RegistryError(
+                "Invalid registry format."
+            )
 
-        return [Project.model_validate(item) for item in raw["projects"]]
+        try:
+            return [
+                Project.model_validate(item)
+                for item in raw["projects"]
+            ]
+        except Exception as exc:
+            raise RegistryError(
+                "Invalid registry data."
+            ) from exc
 
-    def _write(self, projects: list[Project]) -> None:
+    def _write(
+        self,
+        projects: list[Project],
+    ) -> None:
         payload = {
             "projects": [
-                project.model_dump(exclude_none=True)
+                project.model_dump(
+                    exclude_none=True,
+                )
                 for project in projects
             ]
         }
 
         try:
             self.path.write_text(
-                json.dumps(payload, indent=4, ensure_ascii=False),
+                json.dumps(
+                    payload,
+                    indent=4,
+                    ensure_ascii=False,
+                ),
                 encoding="utf-8",
             )
         except OSError as exc:
-            raise RegistryError(f"Unable to write registry: {self.path}") from exc
+            raise RegistryError(
+                f"Unable to write registry: {self.path}"
+            ) from exc
 
     @staticmethod
     def _normalize(value: str) -> str:
@@ -72,55 +111,74 @@ class ProjectRegistry:
     def list_projects(self) -> list[Project]:
         return self._read()
 
-    def get_by_name(self, name: str) -> Project | None:
+    def get_by_name(
+        self,
+        name: str,
+    ) -> Project | None:
         normalized = self._normalize(name)
 
         return next(
             (
                 project
                 for project in self._read()
-                if self._normalize(project.name) == normalized
+                if self._normalize(project.name)
+                == normalized
             ),
             None,
         )
 
-    def get_by_post(self, post_url: str) -> Project | None:
+    def get_by_post(
+        self,
+        post_url: str,
+    ) -> Project | None:
         normalized = self._normalize(post_url)
 
         return next(
             (
                 project
                 for project in self._read()
-                if self._normalize(project.post_url) == normalized
+                if self._normalize(project.post_url)
+                == normalized
             ),
             None,
         )
 
-    def get_by_github(self, github_url: str) -> Project | None:
+    def get_by_github(
+        self,
+        github_url: str,
+    ) -> Project | None:
         normalized = self._normalize(github_url)
 
         return next(
             (
                 project
                 for project in self._read()
-                if self._normalize(project.github_url) == normalized
+                if self._normalize(project.github_url)
+                == normalized
             ),
             None,
         )
 
-    def get_by_readme(self, readme_url: str) -> Project | None:
+    def get_by_readme(
+        self,
+        readme_url: str,
+    ) -> Project | None:
         normalized = self._normalize(readme_url)
 
         return next(
             (
                 project
                 for project in self._read()
-                if self._normalize(project.readme_url) == normalized
+                if self._normalize(project.readme_url)
+                == normalized
             ),
             None,
         )
 
-    def add(self, project: Project) -> Project:
+    def add(
+        self,
+        project: Project,
+    ) -> Project:
         projects = self._read()
 
         if self.get_by_post(project.post_url):
@@ -152,7 +210,10 @@ class ProjectRegistry:
 
         return project
 
-    def update(self, project: Project) -> Project:
+    def update(
+        self,
+        project: Project,
+    ) -> Project:
         projects = self._read()
 
         for index, existing in enumerate(projects):
@@ -160,7 +221,9 @@ class ProjectRegistry:
                 updated = project.model_copy(
                     update={
                         "created_at": existing.created_at,
-                        "updated_at": datetime.now(UTC).isoformat(),
+                        "updated_at": (
+                            datetime.now(UTC).isoformat()
+                        ),
                     }
                 )
 
