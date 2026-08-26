@@ -1,4 +1,3 @@
-````markdown
 <div align="center">
 
 # 🤖 QeYsAr-Dev Telegram Project Manager
@@ -144,16 +143,16 @@ Telegram Bot API
 
 ### Core Components
 
-| Component | Responsibility |
-| :--- | :--- |
-| 🤖 Telegram Bot | User interaction and workflow |
-| 🧩 Handlers | Process conversation states and user actions |
-| ⚙️ Services | Business logic and external API communication |
-| ✅ Validators | Validate Telegram, GitHub, and README URLs |
-| 💾 FSM Storage | Persist conversation state |
-| 🗂️ Registry | Store and detect registered projects |
-| ☁️ Cloudflare Worker | Relay requests to Telegram API |
-| 🧪 Tests | Verify project behavior and prevent regressions |
+| Component            | Responsibility                                  |
+| :------------------- | :---------------------------------------------- |
+| 🤖 Telegram Bot      | User interaction and workflow                   |
+| 🧩 Handlers          | Process conversation states and user actions    |
+| ⚙️ Services          | Business logic and external API communication   |
+| ✅ Validators         | Validate Telegram, GitHub, and README URLs      |
+| 💾 FSM Storage       | Persist conversation state                      |
+| 🗂️ Registry         | Store and detect registered projects            |
+| ☁️ Cloudflare Worker | Relay requests to Telegram API                  |
+| 🧪 Tests             | Verify project behavior and prevent regressions |
 
 ---
 
@@ -173,7 +172,7 @@ The Worker:
 
 During development, direct communication from the local Python environment to Telegram was affected by network connectivity restrictions.
 
-The Cloudflare Worker provided a reliable intermediary endpoint without requiring the Python application itself to be publicly hosted.
+The Cloudflare Worker provided a lightweight intermediary endpoint without requiring the Python application itself to be publicly hosted.
 
 ### Important Limitation
 
@@ -332,8 +331,6 @@ pip install -r requirements-dev.txt
 
 Copy `.env.example` to `.env`.
 
-Example:
-
 ```env
 BOT_TOKEN=your_bot_token
 TELEGRAM_RELAY_URL=https://your-worker.workers.dev
@@ -380,22 +377,22 @@ Current verified result:
 
 ## 📋 Validation Coverage
 
-| Area | Purpose |
-| :--- | :--- |
-| 🤖 Bot Factory | Telegram bot creation |
-| ⚙️ Configuration | Environment configuration |
-| 🔄 Project Flow | Conversation state transitions |
-| 💾 FSM Service | Persistent state management |
-| 🗄️ FSM Storage | JSON-backed FSM storage |
-| 🔗 GitHub Service | Repository verification |
-| 📱 Telegram Service | Telegram post and access validation |
-| 📖 README Validation | README URL validation |
-| 🧾 Registry | Project persistence and duplicate detection |
-| 🎛️ Handlers | Telegram interaction flow |
-| ⌨️ Keyboard | Project button generation |
-| 🧩 Middleware | Persistent state integration |
-| 🧪 Persistence | Persistent project/state behavior |
-| ☁️ Relay Config | Cloudflare Worker integration |
+| Area                 | Purpose                                     |
+| :------------------- | :------------------------------------------ |
+| 🤖 Bot Factory       | Telegram bot creation                       |
+| ⚙️ Configuration     | Environment configuration                   |
+| 🔄 Project Flow      | Conversation state transitions              |
+| 💾 FSM Service       | Persistent state management                 |
+| 🗄️ FSM Storage      | JSON-backed FSM storage                     |
+| 🔗 GitHub Service    | Repository verification                     |
+| 📱 Telegram Service  | Telegram post and access validation         |
+| 📖 README Validation | README URL validation                       |
+| 🧾 Registry          | Project persistence and duplicate detection |
+| 🎛️ Handlers         | Telegram interaction flow                   |
+| ⌨️ Keyboard          | Project button generation                   |
+| 🧩 Middleware        | Persistent state integration                |
+| 🧪 Persistence       | Persistent project/state behavior           |
+| ☁️ Relay Config      | Cloudflare Worker integration               |
 
 ---
 
@@ -488,4 +485,3 @@ This project combines several real-world software engineering concepts:
 **Keep Learning. Keep Building. Keep Creating. 🚀**
 
 </div>
-````
