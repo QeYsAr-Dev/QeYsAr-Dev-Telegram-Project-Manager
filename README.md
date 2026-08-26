@@ -81,7 +81,7 @@ The project also includes a custom **Cloudflare Worker Relay** that acts as an i
                                    │
                                    ▼
                          ┌────────────────────┐
-                         │ GitHub Repository   │
+                         │ GitHub Repository  │
                          │      Validation    │
                          └─────────┬──────────┘
                                    │
@@ -94,7 +94,7 @@ The project also includes a custom **Cloudflare Worker Relay** that acts as an i
                                    ▼
                          ┌────────────────────┐
                          │    Confirmation    │
-                         │   ✅ Confirm / ❌ Cancel
+                         │ ✅ Confirm / ❌ Cancel │
                          └─────────┬──────────┘
                                    │
                                    ▼
@@ -114,7 +114,7 @@ The project also includes a custom **Cloudflare Worker Relay** that acts as an i
                          │ 🔗 GitHub Button   │
                          │ 📖 README Button   │
                          └────────────────────┘
-````
+```
 
 ---
 
@@ -144,16 +144,16 @@ Telegram Bot API
 
 ### Core Components
 
-| Component            | Responsibility                                  |
-| :------------------- | :---------------------------------------------- |
-| 🤖 Telegram Bot      | User interaction and workflow                   |
-| 🧩 Handlers          | Process conversation states and user actions    |
-| ⚙️ Services          | Business logic and external API communication   |
-| ✅ Validators         | Validate Telegram, GitHub, and README URLs      |
-| 💾 FSM Storage       | Persist conversation state                      |
-| 🗂️ Registry         | Store and detect registered projects            |
-| ☁️ Cloudflare Worker | Relay requests to Telegram API                  |
-| 🧪 Tests             | Verify project behavior and prevent regressions |
+| Component | Responsibility |
+| :--- | :--- |
+| 🤖 Telegram Bot | User interaction and workflow |
+| 🧩 Handlers | Process conversation states and user actions |
+| ⚙️ Services | Business logic and external API communication |
+| ✅ Validators | Validate Telegram, GitHub, and README URLs |
+| 💾 FSM Storage | Persist conversation state |
+| 🗂️ Registry | Store and detect registered projects |
+| ☁️ Cloudflare Worker | Relay requests to Telegram API |
+| 🧪 Tests | Verify project behavior and prevent regressions |
 
 ---
 
@@ -380,22 +380,22 @@ Current verified result:
 
 ## 📋 Validation Coverage
 
-| Area                 | Purpose                                     |
-| :------------------- | :------------------------------------------ |
-| 🤖 Bot Factory       | Telegram bot creation                       |
-| ⚙️ Configuration     | Environment configuration                   |
-| 🔄 Project Flow      | Conversation state transitions              |
-| 💾 FSM Service       | Persistent state management                 |
-| 🗄️ FSM Storage      | JSON-backed FSM storage                     |
-| 🔗 GitHub Service    | Repository verification                     |
-| 📱 Telegram Service  | Telegram post and access validation         |
-| 📖 README Validation | README URL validation                       |
-| 🧾 Registry          | Project persistence and duplicate detection |
-| 🎛️ Handlers         | Telegram interaction flow                   |
-| ⌨️ Keyboard          | Project button generation                   |
-| 🧩 Middleware        | Persistent state integration                |
-| 🧪 Persistence       | Persistent project/state behavior           |
-| ☁️ Relay Config      | Cloudflare Worker integration               |
+| Area | Purpose |
+| :--- | :--- |
+| 🤖 Bot Factory | Telegram bot creation |
+| ⚙️ Configuration | Environment configuration |
+| 🔄 Project Flow | Conversation state transitions |
+| 💾 FSM Service | Persistent state management |
+| 🗄️ FSM Storage | JSON-backed FSM storage |
+| 🔗 GitHub Service | Repository verification |
+| 📱 Telegram Service | Telegram post and access validation |
+| 📖 README Validation | README URL validation |
+| 🧾 Registry | Project persistence and duplicate detection |
+| 🎛️ Handlers | Telegram interaction flow |
+| ⌨️ Keyboard | Project button generation |
+| 🧩 Middleware | Persistent state integration |
+| 🧪 Persistence | Persistent project/state behavior |
+| ☁️ Relay Config | Cloudflare Worker integration |
 
 ---
 
@@ -488,4 +488,4 @@ This project combines several real-world software engineering concepts:
 **Keep Learning. Keep Building. Keep Creating. 🚀**
 
 </div>
-```
+````
