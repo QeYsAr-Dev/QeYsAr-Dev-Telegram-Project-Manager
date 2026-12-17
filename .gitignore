@@ -15,3 +15,22 @@ data/states.json
 # Runtime FSM data
 data/fsm.json
 data/test_fsm.json
+/data/
+/data/**
+data/
+backups/
+*.bak
+*.pre-*.bak
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+node_modules/
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+/QButtons-Report-*.txt
+/qbuttons_builder_inspection.txt
+/qbuttons_builder_required_sources.txt
