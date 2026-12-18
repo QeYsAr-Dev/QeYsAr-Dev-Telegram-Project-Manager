@@ -9,6 +9,7 @@ from typing import Any
 
 import aiohttp
 from aiogram import Bot, Dispatcher
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Update
 from aiohttp import TCPConnector
 
@@ -16,6 +17,11 @@ ALLOWED_UPDATES = (
     "message",
     "callback_query",
     "channel_post",
+    "inline_query",
+    "business_connection",
+    "business_message",
+    "edited_business_message",
+    "deleted_business_messages",
 )
 
 LONG_POLL_TIMEOUT_SECONDS = 20
@@ -107,10 +113,20 @@ class WorkerPoller:
                 self.bot,
                 update,
             )
+        except TelegramBadRequest as exc:
+            # BadRequest is a permanent Telegram API rejection, not a transient
+            # network failure. Retrying the same update would create an endless loop.
+            print(
+                "[QButtons] Update handler failed: "
+                f"update_id={update.update_id} TelegramBadRequest: {exc}",
+                flush=True,
+            )
+            self._advance_offset(update)
+            return True
         except Exception as exc:
             print(
                 "[QButtons] Update handler failed: "
-                f"{type(exc).__name__}",
+                f"update_id={update.update_id} {type(exc).__name__}: {exc}",
                 flush=True,
             )
 
@@ -239,3 +255,5 @@ async def run_poller(
         relay_key=relay_key,
         offset_path=DEFAULT_OFFSET_FILE,
     ).run()
+
+# TELEGRAM_MODES_STAGE08

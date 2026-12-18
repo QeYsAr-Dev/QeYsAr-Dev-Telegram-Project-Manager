@@ -62,7 +62,7 @@ def user_language(user_id: int) -> str:
     return LanguageService().get_language(user_id) or "fa"
 
 
-def dashboard_reply_markup(language: str) -> ReplyKeyboardMarkup:
+def dashboard_reply_markup(language: str) -> InlineKeyboardMarkup:
     # Lazy import keeps handler modules free of an import cycle.
     from bot.handlers.dashboard import dashboard_keyboard
 

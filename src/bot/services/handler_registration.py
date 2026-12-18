@@ -2,6 +2,17 @@ from __future__ import annotations
 
 from aiogram import Dispatcher
 
+from bot.features import (
+    discussion_handlers,
+    feature_settings_panel,
+    form_builder,
+    media_studio,
+    qcoin_handlers,
+    qcoin_shop_handlers,
+    rich_form_handlers,
+    rich_media_handlers,
+    telegram_modes_handlers,
+)
 from bot.handlers import (
     button_builder,
     channel_management,
@@ -33,7 +44,16 @@ def register_handlers(
     dispatcher.include_router(project_management.router)
     dispatcher.include_router(channel_management.router)
     dispatcher.include_router(q_reactions.router)
+    dispatcher.include_router(rich_media_handlers.router)
+    dispatcher.include_router(rich_form_handlers.router)
+    dispatcher.include_router(discussion_handlers.router)
+    dispatcher.include_router(telegram_modes_handlers.router)
+    dispatcher.include_router(qcoin_handlers.router)
+    dispatcher.include_router(qcoin_shop_handlers.router)
     dispatcher.include_router(rich_message_studio.router)
+    dispatcher.include_router(media_studio.router)
+    dispatcher.include_router(form_builder.router)
+    dispatcher.include_router(feature_settings_panel.router)
     dispatcher.include_router(rich_channel_post.router)
     dispatcher.include_router(rich_html_catalog.router)
 
@@ -63,3 +83,9 @@ __all__ = [
     "register_persistence_handler",
     "register_persistent_data_router",
 ]
+
+# TELEGRAM_MODES_STAGE08
+
+# QCOIN_WALLET_STAGE09
+
+# QCOIN_BUTTON_PACK_STAGE10

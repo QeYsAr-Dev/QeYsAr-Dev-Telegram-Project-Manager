@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from aiogram import F, Router
 from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
@@ -178,25 +179,28 @@ async def html_template_callback(callback: CallbackQuery) -> None:
             "این قالب پیدا نشد." if language == "fa" else "Template not found."
         )
         return
-    await callback.message.answer_rich(
+    await callback.message.edit_text(
         rich_message=InputRichMessage(html=html_content, is_rtl=(language == "fa")),
         reply_markup=_template_actions_keyboard(language),
     )
 
 
 @router.callback_query(F.data == "htmlcap:publish")
-async def html_publish_callback(callback: CallbackQuery) -> None:
+async def html_publish_callback(
+    callback: CallbackQuery, state: FSMContext
+) -> None:
     await callback.answer()
     if not isinstance(callback.message, Message):
         return
-    language = _language(callback.from_user.id)
-    message = (
-        "برای انتخاب کانال و انتشار، دستور <code>/richpost</code> را اجرا کن."
-        if language == "fa"
-        else "Run <code>/richpost</code> to select a channel and publish your rich post."
-    )
-    await callback.message.answer_rich(
-        rich_message=InputRichMessage(html=message, is_rtl=(language == "fa"))
+    from bot.handlers.rich_channel_post import _begin_picker
+
+    user_id = callback.from_user.id
+    await _begin_picker(
+        callback.message,
+        state,
+        user_id,
+        _language(user_id),
+        edit=True,
     )
 
 

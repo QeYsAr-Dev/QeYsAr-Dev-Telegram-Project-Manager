@@ -1,5 +1,5 @@
 import pytest
-from aiogram.types import ReplyKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup
 
 from bot.handlers.button_builder import (
     button_progress,
@@ -50,12 +50,13 @@ def test_button_progress_rejects_invalid_position():
         button_progress("fa", "title", number=2, count=1)
 
 
-def test_builder_completion_returns_the_persistent_dashboard_reply_keyboard():
+def test_builder_completion_returns_the_inline_dashboard_keyboard():
     keyboard = dashboard_reply_markup("fa")
 
-    assert isinstance(keyboard, ReplyKeyboardMarkup)
-    assert keyboard.is_persistent is True
-    flattened = [button for row in keyboard.keyboard for button in row]
+    assert isinstance(keyboard, InlineKeyboardMarkup)
+
+    flattened = [button for row in keyboard.inline_keyboard for button in row]
+
     assert [button.style for button in flattened] == [
         "success",
         "success",
@@ -66,6 +67,15 @@ def test_builder_completion_returns_the_persistent_dashboard_reply_keyboard():
         "danger",
     ]
 
+    assert [button.callback_data for button in flattened] == [
+        "dashboard:help",
+        "dashboard:new",
+        "dashboard:coin",
+        "dashboard:settings",
+        "dashboard:stats",
+        "dashboard:studio",
+        "dashboard:close",
+    ]
 
 def test_prompt_displays_heading_and_instruction_with_escaped_html():
     rendered = format_builder_prompt("Enter <title>", "Step 2")

@@ -1,15 +1,14 @@
 ﻿from __future__ import annotations
 
+import contextlib
 import os
 import queue
 import signal
 import subprocess
-import sys
 import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
-
 
 ROOT = Path(__file__).resolve().parent
 PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"
@@ -226,10 +225,8 @@ class BotControlPanel:
         try:
             self.process.send_signal(signal.CTRL_BREAK_EVENT)
         except (OSError, ValueError):
-            try:
+            with contextlib.suppress(OSError):
                 self.process.terminate()
-            except OSError:
-                pass
 
         self.output_queue.put(
             "\n========== STOP REQUEST SENT ==========\n"

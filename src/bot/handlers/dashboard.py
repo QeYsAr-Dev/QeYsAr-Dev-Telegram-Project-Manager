@@ -1,21 +1,18 @@
 from __future__ import annotations
 
 import logging
-from contextlib import suppress
 from html import escape as html_escape
 from typing import Any
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramAPIError
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputRichMessage,
-    KeyboardButton,
     Message,
-    ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
 )
 
 from bot.services.language_service import LanguageService, get_text
@@ -219,26 +216,43 @@ def dashboard_action_for_text(text: str, language: str) -> str | None:
     return None
 
 
-def dashboard_keyboard(language: str) -> ReplyKeyboardMarkup:
-    """Persistent, blue Reply Keyboard for the dashboard actions."""
+def dashboard_keyboard(language: str) -> InlineKeyboardMarkup:
+    """Inline dashboard controls; every navigation click edits this message."""
     labels = dashboard_labels(language)
-    return ReplyKeyboardMarkup(
-        keyboard=[
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
             [
-                KeyboardButton(text=labels["help"], style="success"),
-                KeyboardButton(text=labels["new"], style="success"),
+                InlineKeyboardButton(
+                    text=labels["help"], callback_data="dashboard:help", style="success"
+                ),
+                InlineKeyboardButton(
+                    text=labels["new"], callback_data="dashboard:new", style="success"
+                ),
             ],
             [
-                KeyboardButton(text=labels["coin"], style="primary"),
-                KeyboardButton(text=labels["settings"], style="primary"),
+                InlineKeyboardButton(
+                    text=labels["coin"], callback_data="dashboard:coin", style="primary"
+                ),
+                InlineKeyboardButton(
+                    text=labels["settings"], callback_data="dashboard:settings", style="primary"
+                ),
             ],
-            [KeyboardButton(text=labels["stats"], style="primary")],
-            [KeyboardButton(text=labels["studio"], style="primary")],
-            [KeyboardButton(text=labels["close"], style="danger")],
-        ],
-        resize_keyboard=True,
-        one_time_keyboard=False,
-        is_persistent=True,
+            [
+                InlineKeyboardButton(
+                    text=labels["stats"], callback_data="dashboard:stats", style="primary"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=labels["studio"], callback_data="dashboard:studio", style="primary"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=labels["close"], callback_data="dashboard:close", style="danger"
+                )
+            ],
+        ]
     )
 
 
@@ -425,14 +439,19 @@ def _localize_history_number(value: int, language: str) -> str:
     return rendered
 
 
-def closed_keyboard(language: str) -> ReplyKeyboardMarkup:
-    """Compact one-button Reply Keyboard for reopening the dashboard."""
+def closed_keyboard(language: str) -> InlineKeyboardMarkup:
+    """Compact inline button for reopening the dashboard in the same message."""
     selected = language if language in DASHBOARD_OPEN_LABELS else "fa"
-    return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text=DASHBOARD_OPEN_LABELS[selected], style="primary")]],
-        resize_keyboard=True,
-        one_time_keyboard=False,
-        is_persistent=True,
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=DASHBOARD_OPEN_LABELS[selected],
+                    callback_data="dashboard:open",
+                    style="primary",
+                )
+            ]
+        ]
     )
 
 
@@ -505,11 +524,8 @@ async def show_dashboard(message: Message, language: str) -> None:
 
 
 async def edit_dashboard(message: Message, language: str) -> None:
-    # Remove the previous inline selector before showing the persistent menu.
-    with suppress(TelegramAPIError):
-        await message.edit_reply_markup(reply_markup=None)
-
-    await message.answer_rich(
+    """Return to the dashboard by editing the currently displayed bot message."""
+    await message.edit_text(
         rich_message=dashboard_home_rich_message(language),
         reply_markup=dashboard_keyboard(language),
     )
@@ -621,6 +637,7 @@ async def _handle_dashboard_action(
         return
 
     if action == "creator":
+        await state.clear()
         from bot.services.rich_message_service import rich_link
 
         creator_text = (
@@ -635,6 +652,7 @@ async def _handle_dashboard_action(
         return
 
     if action == "help":
+        await state.clear()
         from bot.services.rich_message_service import build_help_message
 
         await message.answer_rich(
@@ -682,7 +700,18 @@ async def dashboard_message(
     if action is None:
         return
 
-    await _handle_dashboard_action(message, state, action, language)
+    # A legacy Reply Keyboard sends a new user message and cannot edit the
+    # original dashboard. Remove it once, then present the callback-based menu.
+    await message.answer(
+        (
+            "منوی قدیمی به نسخه جدید منتقل شد؛ از دکمه‌های داخل پنل استفاده کن."
+            if language == "fa"
+            else "The old menu has been upgraded. Use the buttons inside the dashboard."
+        ),
+        reply_markup=ReplyKeyboardRemove(),
+    )
+    await state.clear()
+    await show_dashboard(message, language)
 
 
 @router.callback_query(F.data.startswith("dashboard:"))
@@ -710,9 +739,7 @@ async def dashboard_callback(
 
     if action == "close":
         await state.clear()
-        with suppress(TelegramAPIError):
-            await message.edit_reply_markup(reply_markup=None)
-        await message.answer_rich(
+        await message.edit_text(
             rich_message=build_dashboard_message(page_text(language, "closed"), language),
             reply_markup=closed_keyboard(language),
         )
@@ -733,7 +760,7 @@ async def dashboard_callback(
                 if language == "fa"
                 else "Projects could not be loaded. Please try again."
             )
-            await message.answer_rich(
+            await message.edit_text(
                 rich_message=build_rich_message(
                     "<h2>"
                     f"{'خطا در نمایش پروژه‌ها' if language == 'fa' else 'Unable to load projects'}"
@@ -745,13 +772,22 @@ async def dashboard_callback(
             )
         return
 
+    if action == "studio":
+        await state.clear()
+        from bot.handlers.rich_message_studio import show_studio_menu
+
+        await show_studio_menu(message, state, language, edit=True)
+        return
+
     if action == "settings":
+        await state.clear()
         await _edit_dashboard_page(
             message, page_text(language, "settings"), language, settings_keyboard(language)
         )
         return
 
     if action == "language":
+        await state.clear()
         await _edit_dashboard_page(
             message,
             page_text(language, "settings_language"),
@@ -761,6 +797,7 @@ async def dashboard_callback(
         return
 
     if action == "creator":
+        await state.clear()
         from bot.services.rich_message_service import rich_link
 
         creator_text = (
@@ -775,6 +812,7 @@ async def dashboard_callback(
         return
 
     if action == "help":
+        await state.clear()
         from bot.services.rich_message_service import build_help_message
 
         await message.edit_text(
@@ -784,6 +822,7 @@ async def dashboard_callback(
         return
 
     if action == "stats":
+        await state.clear()
         projects = await _live_dashboard_projects(message, callback.from_user.id)
         total_buttons = sum(len(project.get("buttons") or []) for project in projects)
         summary = _stats_summary_html(len(projects), total_buttons, language)
@@ -811,7 +850,7 @@ async def dashboard_callback(
                 if language == "fa"
                 else "Project history could not be loaded. Please try again."
             )
-            await message.answer_rich(
+            await message.edit_text(
                 rich_message=build_rich_message(
                     "<h2>"
                     f"{'خطا در نمایش تاریخچه' if language == 'fa' else 'Unable to load history'}"
@@ -824,5 +863,20 @@ async def dashboard_callback(
         return
 
     if action in {"coin", "diamond"}:
-        await _edit_dashboard_page(message, page_text(language, "coin"), language)
+        await state.clear()
+        from bot.handlers.qdiamond_store import show_store_page
+
+        await show_store_page(message, language, edit=True)
         return
+
+
+@router.callback_query(F.data.startswith("language:"))
+async def dashboard_language_callback(callback: CallbackQuery) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, Message):
+        return
+    selected_language = (callback.data or "").split(":", 1)[1]
+    if selected_language not in {"fa", "en-US"}:
+        return
+    LanguageService().set_language(callback.from_user.id, selected_language)
+    await edit_dashboard(callback.message, selected_language)

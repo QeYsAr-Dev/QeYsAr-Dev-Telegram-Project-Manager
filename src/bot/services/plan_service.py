@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
+from bot.features.qcoin_service import QCoinError, QCoinWalletService
 from bot.services.button_builder_service import (
     MAX_FREE_BUTTONS,
     MAX_PREMIUM_BUTTONS,
@@ -43,6 +44,14 @@ def get_user_plan(user_id: int) -> str:
     # Q Diamond Stars subscriptions are stored separately from legacy VIP records.
     if get_user_tier(user_id) != "free":
         return PREMIUM_PLAN
+
+    # A time-limited Q Coin add-on grants the same ten-button capacity as Premium.
+    # Corrupt/unavailable wallet data fails closed and never grants entitlement.
+    try:
+        if QCoinWalletService().has_active_button_pack(user_id):
+            return PREMIUM_PLAN
+    except QCoinError:
+        pass
 
     if PostQuotaService().is_vip_active(user_id):
         return PREMIUM_PLAN
@@ -119,3 +128,5 @@ def is_qdiamond_active(
 ) -> bool:
     """Backward-compatible feature gate for the existing Q Reactions handlers."""
     return has_feature(user_id, "q_reactions", now=now)
+
+# QCOIN_BUTTON_PACK_STAGE10

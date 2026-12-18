@@ -1,4 +1,4 @@
-from aiogram.types import ReplyKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup
 
 from bot.handlers.dashboard import (
     closed_keyboard,
@@ -59,15 +59,24 @@ def test_project_detail_uses_short_clickable_link_labels():
     assert "<hr" not in html
 
 
-def test_dashboard_uses_the_requested_reply_keyboard_colors_and_blue_reopen_button():
+def test_dashboard_uses_inline_navigation_and_preserves_button_styles():
     full_menu = dashboard_keyboard("fa")
     compact_menu = closed_keyboard("fa")
 
-    assert isinstance(full_menu, ReplyKeyboardMarkup)
-    assert isinstance(compact_menu, ReplyKeyboardMarkup)
-    assert [len(row) for row in full_menu.keyboard] == [2, 2, 1, 1, 1]
-    full_buttons = [button for row in full_menu.keyboard for button in row]
-    assert dashboard_action_for_text(full_menu.keyboard[3][0].text, "fa") == "studio"
+    assert isinstance(full_menu, InlineKeyboardMarkup)
+    assert isinstance(compact_menu, InlineKeyboardMarkup)
+
+    assert [len(row) for row in full_menu.inline_keyboard] == [2, 2, 1, 1, 1]
+
+    full_buttons = [
+        button
+        for row in full_menu.inline_keyboard
+        for button in row
+    ]
+
+    assert full_menu.inline_keyboard[3][0].callback_data == "dashboard:studio"
+    assert dashboard_action_for_text(full_menu.inline_keyboard[3][0].text, "fa") == "studio"
+
     assert [button.style for button in full_buttons] == [
         "success",
         "success",
@@ -77,6 +86,17 @@ def test_dashboard_uses_the_requested_reply_keyboard_colors_and_blue_reopen_butt
         "primary",
         "danger",
     ]
-    assert full_menu.is_persistent is True
-    assert dashboard_action_for_text(compact_menu.keyboard[0][0].text, "fa") == "open"
-    assert compact_menu.keyboard[0][0].style == "primary"
+
+    assert [button.callback_data for button in full_buttons] == [
+        "dashboard:help",
+        "dashboard:new",
+        "dashboard:coin",
+        "dashboard:settings",
+        "dashboard:stats",
+        "dashboard:studio",
+        "dashboard:close",
+    ]
+
+    reopen_button = compact_menu.inline_keyboard[0][0]
+    assert reopen_button.callback_data == "dashboard:open"
+    assert reopen_button.style == "primary"

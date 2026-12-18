@@ -235,7 +235,9 @@ def build_qdiamond_store_message(
     return InputRichMessage(blocks=blocks, is_rtl=fa)
 
 
-async def show_store_page(message: Message, language: str) -> None:
+async def show_store_page(
+    message: Message, language: str, *, edit: bool = False
+) -> None:
     if message.from_user is None:
         return
 
@@ -315,15 +317,17 @@ async def show_store_page(message: Message, language: str) -> None:
         ]
     )
 
-    await message.answer_rich(
-        rich_message=build_qdiamond_store_message(
-            language,
-            owner_access=owner_access,
-            subscription=subscription,
-            plans=plans,
-        ),
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    rich_message = build_qdiamond_store_message(
+        language,
+        owner_access=owner_access,
+        subscription=subscription,
+        plans=plans,
     )
+    markup = InlineKeyboardMarkup(inline_keyboard=rows)
+    if edit:
+        await message.edit_text(rich_message=rich_message, reply_markup=markup)
+    else:
+        await message.answer_rich(rich_message=rich_message, reply_markup=markup)
 
 
 @router.callback_query(F.data.startswith("qds:buy:"))

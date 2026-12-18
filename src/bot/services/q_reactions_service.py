@@ -9,6 +9,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
+from bot.features.q_reaction_settings import get_q_reaction_settings
+
 DEFAULT_Q_REACTIONS_FILE = Path("data/q_reactions.json")
 
 # Telegram's current Bot API standard ReactionTypeEmoji catalog (73 entries).
@@ -147,6 +149,9 @@ class QReactionStorage:
     ) -> dict[str, Any]:
         if reaction_key not in REACTION_OPTIONS or not isinstance(enabled, bool):
             raise ValueError("Invalid reaction configuration.")
+        settings = get_q_reaction_settings() if enabled else None
+        if settings is not None and not settings["enabled"]:
+            raise QReactionError("Q Reactions are disabled in feature settings.")
         with self._locked():
             payload = self._read()
             record = payload["posts"].setdefault(
@@ -155,6 +160,15 @@ class QReactionStorage:
             if record.get("chat_id") != chat_id or record.get("message_id") != message_id:
                 raise QReactionError("Reaction panel does not match this Telegram post.")
             choices = record.setdefault("choices", {})
+            if (
+                enabled
+                and settings is not None
+                and reaction_key not in choices
+                and len(choices) >= settings["max_reactions_per_post"]
+            ):
+                raise QReactionError(
+                    "This post has reached the configured limit of reactions."
+                )
             if enabled:
                 current = choices.get(reaction_key, {})
                 style = current.get("style") if isinstance(current, dict) else None
@@ -209,6 +223,8 @@ class QReactionStorage:
     ) -> tuple[str | None, dict[str, int]]:
         if user_id <= 0 or reaction_key not in REACTION_OPTIONS:
             raise ValueError("Invalid reaction vote.")
+        if not get_q_reaction_settings()["enabled"]:
+            raise QReactionError("Q Reactions are disabled in feature settings.")
         with self._locked():
             payload = self._read()
             record = payload["posts"].get(project_id)
@@ -292,7 +308,7 @@ def build_project_keyboard(
         rows.extend([list(row) for row in base.inline_keyboard])
 
     project_id = str(project.get("id", ""))
-    if project_id:
+    if project_id and get_q_reaction_settings()["enabled"]:
         service = storage or QReactionStorage()
         record = service.get(project_id)
         choices = record.get("choices", {})
@@ -330,3 +346,5 @@ __all__ = [
     "_STYLE_LABELS",
     "build_project_keyboard",
 ]
+
+# Q_REACTIONS_SETTINGS_STAGE06

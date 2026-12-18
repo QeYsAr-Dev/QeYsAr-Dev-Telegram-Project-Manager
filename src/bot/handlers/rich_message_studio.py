@@ -157,6 +157,37 @@ def _draft_keyboard(draft: dict[str, Any], language: str, user_id: int) -> Inlin
             )
         ]
     ]
+    # RICH_FORM_STAGE04_INTEGRATION: attach one Form Builder form to this draft.
+    if _feature(user_id, "rich_message_forms"):
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="📝 مدیریت فرم" if fa else "📝 Form",
+                    callback_data=f"studio:forms:{draft_id}",
+                    style="primary",
+                )
+            ]
+        )
+
+    # RICH_MEDIA_STAGE03_INTEGRATION: media selection is tied to this owned draft.
+    if _feature(user_id, "rich_message_media"):
+        from bot.features.rich_media_service import count_draft_media
+
+        media_count = count_draft_media(user_id, draft_id)
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=(
+                        f"🖼 رسانه‌ها ({media_count})"
+                        if fa
+                        else f"🖼 Media ({media_count})"
+                    ),
+                    callback_data=f"studio:media:{draft_id}",
+                    style="primary",
+                )
+            ]
+        )
+
     if _feature(user_id, "rich_message_advanced_blocks"):
         rows.extend(
             [
@@ -468,10 +499,16 @@ def _style_value(style_key: str) -> str | None:
         raise ValueError("Unsupported button style.")
     return styles[style_key]
 
-async def _send_prompt(message: Message, language: str, fa: str, en: str) -> None:
-    await message.answer_rich(
-        rich_message=build_rich_message(f"<p>{html.escape(_text(language, fa, en))}</p>", language)
+async def _send_prompt(
+    message: Message, language: str, fa: str, en: str, *, edit: bool = False
+) -> None:
+    rich_message = build_rich_message(
+        f"<p>{html.escape(_text(language, fa, en))}</p>", language
     )
+    if edit:
+        await message.edit_text(rich_message=rich_message, reply_markup=None)
+    else:
+        await message.answer_rich(rich_message=rich_message)
 
 
 async def _show_draft(
@@ -497,6 +534,8 @@ async def show_studio_menu(
     message: Message,
     state: FSMContext,
     language: str | None = None,
+    *,
+    edit: bool = False,
 ) -> None:
     if message.from_user is None:
         return
@@ -512,6 +551,7 @@ async def show_studio_menu(
                 "برای دسترسی، پلن مناسب را فعال کن."
             ),
             "Rich Message Studio is included with Q Diamond. Activate an eligible plan to use it.",
+            edit=edit,
         )
         return
     fa = selected_language == "fa"
@@ -528,10 +568,12 @@ async def show_studio_menu(
             "preview, and publish to a channel.</p>"
         )
     )
-    await message.answer_rich(
-        rich_message=build_rich_message(body, selected_language),
-        reply_markup=_menu_keyboard(selected_language, user_id),
-    )
+    rich_message = build_rich_message(body, selected_language)
+    markup = _menu_keyboard(selected_language, user_id)
+    if edit:
+        await message.edit_text(rich_message=rich_message, reply_markup=markup)
+    else:
+        await message.answer_rich(rich_message=rich_message, reply_markup=markup)
 
 
 @router.message(Command("studio"))
@@ -554,7 +596,7 @@ async def studio_callback(callback: CallbackQuery, state: FSMContext) -> None:
         await state.clear()
 
     if action == "home":
-        await show_studio_menu(message, state, language)
+        await show_studio_menu(message, state, language, edit=True)
         return
 
     if action == "close":
@@ -1216,10 +1258,20 @@ async def studio_callback(callback: CallbackQuery, state: FSMContext) -> None:
             return
         try:
             preview_revision = draft.get("revision")
-            await message.answer_rich(
-                rich_message=build_studio_message(draft),
-                reply_markup=build_studio_reply_markup(draft),
+            from bot.features.rich_media_service import send_draft_media
+
+            media_preview = await send_draft_media(
+                message.bot,
+                message.chat.id,
+                user_id,
+                draft,
+                build_studio_reply_markup(draft),
             )
+            if media_preview is None:
+                await message.answer_rich(
+                    rich_message=build_studio_message(draft),
+                    reply_markup=build_studio_reply_markup(draft),
+                )
             _store().mark_previewed(
                 user_id,
                 draft["id"],
@@ -1348,6 +1400,13 @@ async def studio_callback(callback: CallbackQuery, state: FSMContext) -> None:
 
     if action == "delete-confirm" and len(parts) == 3:
         deleted = _store().delete_draft(user_id, parts[2])
+        if deleted:
+            from bot.features.rich_media_service import RichMediaAttachmentStore
+
+            RichMediaAttachmentStore().delete_draft(user_id, parts[2])
+            from bot.features.rich_form_service import RichFormAttachmentStore
+
+            RichFormAttachmentStore().delete_draft(user_id, parts[2])
         await message.answer_rich(
             rich_message=build_rich_message(
                 (
@@ -1873,11 +1932,64 @@ async def receive_publish_channel(message: Message, state: FSMContext) -> None:
             return
 
         draft = latest_draft
-        sent = await message.bot.send_rich_message(
-            chat_id=chat.id,
-            rich_message=build_studio_message(draft),
-            reply_markup=build_studio_reply_markup(draft),
+        from bot.features.rich_form_service import (
+            prepare_form_publication,
+            rollback_form_publication,
         )
+        from bot.features.rich_media_service import send_draft_media
+
+        publication_markup, form_activation = prepare_form_publication(
+            user_id,
+            draft_id,
+            bot_info.username or "",
+            build_studio_reply_markup(draft),
+        )
+        try:
+            sent = await send_draft_media(
+                message.bot,
+                chat.id,
+                user_id,
+                draft,
+                publication_markup,
+            )
+            if sent is None:
+                sent = await message.bot.send_rich_message(
+                    chat_id=chat.id,
+                    rich_message=build_studio_message(draft),
+                    reply_markup=publication_markup,
+                )
+        except Exception:
+            try:
+                rollback_form_publication(user_id, form_activation)
+            except Exception:
+                logger.exception("Unable to roll back form activation after publish failure.")
+            raise
+        # DISCUSSION_COMMENTS_STAGE07: persist the published post ID.
+        from bot.features.discussion_service import DiscussionStore
+
+        try:
+            published_buttons = [
+                {
+                    "text": button.text,
+                    "url": button.url,
+                    "style": button.style,
+                }
+                for row in getattr(publication_markup, "inline_keyboard", [])
+                for button in row
+                if isinstance(getattr(button, "url", None), str)
+            ]
+            DiscussionStore().register_managed_post(
+                channel_id=chat.id,
+                post_message_id=sent.message_id,
+                owner_id=user_id,
+                buttons=published_buttons,
+            )
+            from bot.features.discussion_handlers import attach_comments_if_ready
+
+            await attach_comments_if_ready(message.bot, chat.id, sent.message_id, user_id)
+        except Exception:
+            logger.exception("Unable to register comments metadata for the published post.")
+
     except ChannelAccessDenied as exc:
         await _send_prompt(
             message,
@@ -1924,3 +2036,5 @@ async def receive_publish_channel(message: Message, state: FSMContext) -> None:
         "پیام با موفقیت در کانال منتشر شد. پیش‌نویس برای استفاده مجدد ذخیره می‌ماند.",
         "Message published successfully. The draft remains available for reuse.",
     )
+
+# DISCUSSION_COMMENTS_STAGE07

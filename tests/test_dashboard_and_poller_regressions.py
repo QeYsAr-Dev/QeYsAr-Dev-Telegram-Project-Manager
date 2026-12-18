@@ -3,7 +3,6 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InputRichBlockButtons,
     InputRichMessage,
-    ReplyKeyboardMarkup,
 )
 
 from bot.handlers.dashboard import (
@@ -27,43 +26,29 @@ def test_persian_dashboard_title_is_localized():
     assert "Custom Telegram Button Builder" not in title
 
 
-def test_dashboard_uses_green_primary_actions_blue_secondary_actions_and_red_close():
+def test_dashboard_uses_inline_callbacks_and_preserves_button_styles():
     keyboard = dashboard_keyboard("fa")
-
-    assert isinstance(keyboard, ReplyKeyboardMarkup)
-    assert [len(row) for row in keyboard.keyboard] == [2, 2, 1, 1, 1]
-    help_button, new_button = keyboard.keyboard[0]
-    diamond_button, settings_button = keyboard.keyboard[1]
-    stats_button = keyboard.keyboard[2][0]
-    studio_button = keyboard.keyboard[3][0]
-    close_button = keyboard.keyboard[4][0]
-
-    assert help_button.text == "❓ راهنما"
-    assert new_button.text == "🛠️ ساخت دکمه جدید"
-    assert diamond_button.text == "💎 اشتراک Q Diamond"
-    assert settings_button.text == "⚙️ تنظیمات"
-    assert stats_button.text == "📊 آمار و گزارش"
-    assert studio_button.text == "✍️ استودیوی پیام پیشرفته"
-    assert close_button.text == "⬇️ بستن منو"
-    assert help_button.style == new_button.style == "success"
-    assert (
-        diamond_button.style
-        == settings_button.style
-        == stats_button.style
-        == studio_button.style
-        == "primary"
-    )
-    assert close_button.style == "danger"
-    assert keyboard.is_persistent is True
-    assert keyboard.resize_keyboard is True
-    assert all(button.text != "📢 کانال سازنده" for row in keyboard.keyboard for button in row)
+    assert isinstance(keyboard, InlineKeyboardMarkup)
+    rows = keyboard.inline_keyboard
+    assert [len(row) for row in rows] == [2, 2, 1, 1, 1]
+    buttons = [button for row in rows for button in row]
+    assert [button.text for button in buttons] == [
+        "❓ راهنما", "🛠️ ساخت دکمه جدید", "💎 اشتراک Q Diamond", "⚙️ تنظیمات",
+        "📊 آمار و گزارش", "✍️ استودیوی پیام پیشرفته", "⬇️ بستن منو",
+    ]
+    assert [button.callback_data for button in buttons] == [
+        "dashboard:help", "dashboard:new", "dashboard:coin", "dashboard:settings",
+        "dashboard:stats", "dashboard:studio", "dashboard:close",
+    ]
+    assert [button.style for button in buttons] == [
+        "success", "success", "primary", "primary", "primary", "primary", "danger"
+    ]
 
 
 def test_english_dashboard_preserves_order_and_button_styles():
     keyboard = dashboard_keyboard("en-US")
-    rows = keyboard.keyboard
-
-    assert isinstance(keyboard, ReplyKeyboardMarkup)
+    rows = keyboard.inline_keyboard
+    assert isinstance(keyboard, InlineKeyboardMarkup)
     assert [len(row) for row in rows] == [2, 2, 1, 1, 1]
     assert rows[0][0].text == "❓ Help"
     assert rows[0][1].text == "🛠️ Create New Buttons"
@@ -73,13 +58,7 @@ def test_english_dashboard_preserves_order_and_button_styles():
     assert rows[3][0].text == "✍️ Advanced Message Studio"
     assert rows[4][0].text == "⬇️ Hide Menu"
     assert [button.style for row in rows for button in row] == [
-        "success",
-        "success",
-        "primary",
-        "primary",
-        "primary",
-        "primary",
-        "danger",
+        "success", "success", "primary", "primary", "primary", "primary", "danger"
     ]
 
 
@@ -106,7 +85,7 @@ def test_creator_channel_is_a_direct_url_button_in_dashboard_rich_content():
 
 
 @pytest.mark.asyncio
-async def test_show_dashboard_sends_rich_creator_url_and_persistent_blue_reply_keyboard():
+async def test_show_dashboard_sends_rich_creator_url_and_inline_keyboard():
     from unittest.mock import AsyncMock
 
     from bot.handlers.dashboard import CREATOR_CHANNEL_URL, show_dashboard
@@ -120,9 +99,8 @@ async def test_show_dashboard_sends_rich_creator_url_and_persistent_blue_reply_k
     reply_markup = kwargs["reply_markup"]
 
     assert isinstance(rich_message, InputRichMessage)
-    assert isinstance(reply_markup, ReplyKeyboardMarkup)
-    assert reply_markup.is_persistent is True
-    keyboard_buttons = [button for row in reply_markup.keyboard for button in row]
+    assert isinstance(reply_markup, InlineKeyboardMarkup)
+    keyboard_buttons = [button for row in reply_markup.inline_keyboard for button in row]
     assert [button.style for button in keyboard_buttons] == [
         "success",
         "success",
@@ -139,6 +117,21 @@ async def test_show_dashboard_sends_rich_creator_url_and_persistent_blue_reply_k
     creator_button = creator_block.buttons[0]
     assert creator_button.url == CREATOR_CHANNEL_URL
     assert creator_button.style == "success"
+
+
+@pytest.mark.asyncio
+async def test_edit_dashboard_updates_the_current_message_without_sending_another():
+    from unittest.mock import AsyncMock
+
+    from bot.handlers.dashboard import edit_dashboard
+
+    message = AsyncMock()
+    await edit_dashboard(message, "fa")
+
+    message.edit_text.assert_awaited_once()
+    message.answer_rich.assert_not_awaited()
+    markup = message.edit_text.await_args.kwargs["reply_markup"]
+    assert isinstance(markup, InlineKeyboardMarkup)
 
 
 def test_stats_submenu_contains_projects_and_history_as_separate_blue_actions():
@@ -167,21 +160,47 @@ def test_dashboard_reply_labels_resolve_current_and_legacy_actions():
     assert dashboard_action_for_text("not a dashboard button", "fa") is None
 
 
+@pytest.mark.asyncio
+async def test_legacy_reply_keyboard_is_removed_and_upgraded_to_inline_dashboard(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from aiogram.types import ReplyKeyboardRemove
+
+    from bot.handlers import dashboard
+
+    message = AsyncMock()
+    message.from_user = SimpleNamespace(id=8801)
+    message.text = "🛠️ ساخت دکمه جدید"
+    state = SimpleNamespace(clear=AsyncMock())
+    show_dashboard = AsyncMock()
+    monkeypatch.setattr(
+        dashboard, "LanguageService",
+        lambda: SimpleNamespace(get_language=lambda _user_id: "fa"),
+    )
+    monkeypatch.setattr(dashboard, "show_dashboard", show_dashboard)
+
+    await dashboard.dashboard_message(message, state)
+
+    message.answer.assert_awaited_once()
+    assert isinstance(message.answer.await_args.kwargs["reply_markup"], ReplyKeyboardRemove)
+    state.clear.assert_awaited_once()
+    show_dashboard.assert_awaited_once_with(message, "fa")
+
+
 def test_poller_explicitly_requests_callback_updates():
     assert "callback_query" in ALLOWED_UPDATES
     assert "message" in ALLOWED_UPDATES
     assert "channel_post" in ALLOWED_UPDATES
 
 
-def test_closed_dashboard_exposes_one_reply_button_to_reopen_menu():
+def test_closed_dashboard_exposes_inline_button_to_reopen_same_message():
     keyboard = closed_keyboard("fa")
 
-    assert isinstance(keyboard, ReplyKeyboardMarkup)
-    assert [len(row) for row in keyboard.keyboard] == [1]
-    button = keyboard.keyboard[0][0]
-    assert dashboard_action_for_text(button.text, "fa") == "open"
-    assert keyboard.resize_keyboard is True
-    assert keyboard.is_persistent is True
+    assert isinstance(keyboard, InlineKeyboardMarkup)
+    assert [len(row) for row in keyboard.inline_keyboard] == [1]
+    button = keyboard.inline_keyboard[0][0]
+    assert button.callback_data == "dashboard:open"
     assert button.style == "primary"
 
 
