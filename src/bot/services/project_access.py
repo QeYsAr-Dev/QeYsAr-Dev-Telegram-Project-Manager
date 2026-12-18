@@ -29,7 +29,7 @@ class ProjectChannelAccessMiddleware:
             }:
                 return parts[2]
         if parts[0] == "qrx" and len(parts) >= 3 and parts[1] in {
-            "manage", "toggle", "color", "color-set", "apply",
+            "manage", "toggle", "page", "colors", "color", "color-set", "apply",
         }:
             return parts[2]
         return None

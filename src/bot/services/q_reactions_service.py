@@ -10,12 +10,33 @@ from threading import RLock
 from typing import Any
 
 DEFAULT_Q_REACTIONS_FILE = Path("data/q_reactions.json")
+
+# Telegram's current Bot API standard ReactionTypeEmoji catalog (73 entries).
+# The first four keys are intentionally stable to preserve existing Q BUTTON data.
+TELEGRAM_STANDARD_REACTIONS: tuple[str, ...] = (
+    "❤️", "👍", "👎", "🔥", "🥰", "👏", "😁", "🤔", "🤯", "😱",
+    "🤬", "😢", "🎉", "🤩", "🤮", "💩", "🙏", "👌", "🕊", "🤡",
+    "🥱", "🥴", "😍", "🐳", "❤️‍🔥", "🌚", "🌭", "💯", "🤣", "⚡",
+    "🍌", "🏆", "💔", "🤨", "😐", "🍓", "🍾", "💋", "🖕", "😈",
+    "😴", "😭", "🤓", "👻", "👨‍💻", "👀", "🎃", "🙈", "😇", "😨",
+    "🤝", "✍", "🤗", "🫡", "🎅", "🎄", "☃", "💅", "🤪", "🗿",
+    "🆒", "💘", "🙉", "🦄", "😘", "💊", "🙊", "😎", "👾", "🤷‍♂",
+    "🤷", "🤷‍♀", "😡",
+)
+
 REACTION_OPTIONS: dict[str, str] = {
-    "heart": "❤️",
-    "like": "👍",
-    "dislike": "👎",
-    "fire": "🔥",
+    "heart": TELEGRAM_STANDARD_REACTIONS[0],
+    "like": TELEGRAM_STANDARD_REACTIONS[1],
+    "dislike": TELEGRAM_STANDARD_REACTIONS[2],
+    "fire": TELEGRAM_STANDARD_REACTIONS[3],
 }
+REACTION_OPTIONS.update(
+    {
+        f"r{index:02d}": emoji
+        for index, emoji in enumerate(TELEGRAM_STANDARD_REACTIONS[4:], start=5)
+    }
+)
+
 REACTION_STYLES: tuple[str | None, ...] = (None, "primary", "success", "danger")
 _STYLE_LABELS = {
     None: "شفاف / Default",
@@ -23,6 +44,10 @@ _STYLE_LABELS = {
     "success": "سبز / Green",
     "danger": "قرمز / Red",
 }
+REACTION_PAGE_SIZE = 20
+REACTION_GRID_COLUMNS = 5
+REACTION_POST_COLUMNS = 5
+
 _LOCKS: dict[str, RLock] = {}
 _LOCKS_GUARD = RLock()
 
@@ -47,6 +72,7 @@ class QReactionStorage:
         with self._lock, lock_path.open("a+b") as handle:
             if os.name == "nt":
                 import msvcrt
+
                 handle.seek(0, os.SEEK_END)
                 if handle.tell() == 0:
                     handle.write(b"\0")
@@ -60,6 +86,7 @@ class QReactionStorage:
                     msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 import fcntl
+
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
                 try:
                     yield
@@ -131,7 +158,10 @@ class QReactionStorage:
             if enabled:
                 current = choices.get(reaction_key, {})
                 style = current.get("style") if isinstance(current, dict) else None
-                choices[reaction_key] = {"emoji": REACTION_OPTIONS[reaction_key], "style": style}
+                choices[reaction_key] = {
+                    "emoji": REACTION_OPTIONS[reaction_key],
+                    "style": style,
+                }
             else:
                 choices.pop(reaction_key, None)
                 votes = record.setdefault("votes", {})
@@ -246,7 +276,7 @@ def build_project_keyboard(
     project: dict[str, Any],
     storage: QReactionStorage | None = None,
 ) -> Any:
-    """Combine existing URL buttons with the configured reaction row."""
+    """Combine existing URL buttons with enabled Q Reactions in compact rows."""
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
     from bot.services.button_builder_service import build_button_keyboard
@@ -267,7 +297,7 @@ def build_project_keyboard(
         record = service.get(project_id)
         choices = record.get("choices", {})
         counts = service.counts(project_id)
-        reaction_row: list[InlineKeyboardButton] = []
+        reaction_buttons: list[InlineKeyboardButton] = []
         for key in REACTION_OPTIONS:
             choice = choices.get(key)
             if not isinstance(choice, dict):
@@ -277,15 +307,15 @@ def build_project_keyboard(
             style = choice.get("style")
             if style not in REACTION_STYLES:
                 style = None
-            reaction_row.append(
+            reaction_buttons.append(
                 InlineKeyboardButton(
                     text=f"{emoji} {count}",
                     callback_data=f"qrx:vote:{project_id}:{key}",
                     style=style,
                 )
             )
-        if reaction_row:
-            rows.append(reaction_row)
+        for offset in range(0, len(reaction_buttons), REACTION_POST_COLUMNS):
+            rows.append(reaction_buttons[offset : offset + REACTION_POST_COLUMNS])
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
@@ -293,7 +323,10 @@ __all__ = [
     "QReactionError",
     "QReactionStorage",
     "REACTION_OPTIONS",
+    "TELEGRAM_STANDARD_REACTIONS",
     "REACTION_STYLES",
+    "REACTION_PAGE_SIZE",
+    "REACTION_GRID_COLUMNS",
     "_STYLE_LABELS",
     "build_project_keyboard",
 ]

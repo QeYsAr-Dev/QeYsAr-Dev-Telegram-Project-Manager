@@ -3,13 +3,13 @@ from __future__ import annotations
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from bot.services.activity_service import ActivityService
 from bot.services.button_project_service import ButtonProjectNotFoundError, ButtonProjectStore
 from bot.services.channel_ownership import ChannelAccessDenied, ChannelAccessService
-from bot.services.language_service import LanguageService
 from bot.services.plan_service import is_qdiamond_active
 from bot.services.q_reactions_service import (
+    REACTION_GRID_COLUMNS,
     REACTION_OPTIONS,
+    REACTION_PAGE_SIZE,
     QReactionError,
     QReactionStorage,
     build_project_keyboard,
@@ -18,40 +18,112 @@ from bot.services.q_reactions_service import (
 router = Router()
 
 
-def _language(user_id: int) -> str:
-    return LanguageService().get_language(user_id) or "fa"
+def _page_count() -> int:
+    return max(1, (len(REACTION_OPTIONS) + REACTION_PAGE_SIZE - 1) // REACTION_PAGE_SIZE)
 
 
-def _settings_keyboard(project_id: str, record: dict) -> InlineKeyboardMarkup:
+def _settings_keyboard(
+    project_id: str,
+    record: dict,
+    page: int = 0,
+) -> InlineKeyboardMarkup:
+    options = list(REACTION_OPTIONS.items())
+    page = max(0, min(page, _page_count() - 1))
+    start = page * REACTION_PAGE_SIZE
+    visible = options[start : start + REACTION_PAGE_SIZE]
     choices = record.get("choices", {})
     rows: list[list[InlineKeyboardButton]] = []
-    for key, emoji in REACTION_OPTIONS.items():
-        enabled = key in choices
-        rows.append([
+
+    for offset in range(0, len(visible), REACTION_GRID_COLUMNS):
+        row: list[InlineKeyboardButton] = []
+        for key, emoji in visible[offset : offset + REACTION_GRID_COLUMNS]:
+            enabled = key in choices
+            row.append(
+                InlineKeyboardButton(
+                    text=f"✅ {emoji}" if enabled else emoji,
+                    callback_data=f"qrx:toggle:{project_id}:{key}:{page}",
+                    style="success" if enabled else "primary",
+                )
+            )
+        rows.append(row)
+
+    previous_page = max(0, page - 1)
+    next_page = min(_page_count() - 1, page + 1)
+    rows.append(
+        [
             InlineKeyboardButton(
-                text=f"{emoji} {'✅ فعال' if enabled else '➕ فعال‌سازی'}",
-                callback_data=f"qrx:toggle:{project_id}:{key}",
-                style="success" if enabled else "primary",
+                text="⬅️",
+                callback_data=f"qrx:page:{project_id}:{previous_page}",
             ),
             InlineKeyboardButton(
-                text=f"🎨 رنگ {emoji}",
-                callback_data=f"qrx:color:{project_id}:{key}",
+                text=f"{page + 1} / {_page_count()}",
+                callback_data=f"qrx:page:{project_id}:{page}",
             ),
-        ])
-    rows.append([
-        InlineKeyboardButton(
-            text="✅ اعمال روی پست / Apply to post",
-            callback_data=f"qrx:apply:{project_id}",
-            style="success",
+            InlineKeyboardButton(
+                text="➡️",
+                callback_data=f"qrx:page:{project_id}:{next_page}",
+            ),
+        ]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="🎨 تنظیم رنگ واکنش‌های فعال",
+                callback_data=f"qrx:colors:{project_id}",
+            )
+        ]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="✅ اعمال روی پست / Apply to post",
+                callback_data=f"qrx:apply:{project_id}",
+                style="success",
+            ),
+            InlineKeyboardButton(
+                text="⬅️ بازگشت / Back",
+                callback_data=f"projects:open:{project_id}",
+            ),
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _colors_keyboard(project_id: str, record: dict) -> InlineKeyboardMarkup:
+    choices = record.get("choices", {})
+    rows: list[list[InlineKeyboardButton]] = []
+    active = [
+        (key, REACTION_OPTIONS[key])
+        for key in REACTION_OPTIONS
+        if key in choices
+    ]
+    for offset in range(0, len(active), 3):
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"🎨 {emoji}",
+                    callback_data=f"qrx:color:{project_id}:{key}",
+                )
+                for key, emoji in active[offset : offset + 3]
+            ]
         )
-    ])
-    rows.append([
-        InlineKeyboardButton(
-            text="⬅️ بازگشت / Back",
-            callback_data=f"projects:open:{project_id}",
-            style="danger",
+    if not active:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="هنوز واکنشی فعال نشده / No active reactions",
+                    callback_data=f"qrx:manage:{project_id}",
+                )
+            ]
         )
-    ])
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="⬅️ بازگشت به فهرست واکنش‌ها / Back",
+                callback_data=f"qrx:manage:{project_id}",
+            )
+        ]
+    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -62,51 +134,69 @@ def _style_keyboard(project_id: str, reaction_key: str) -> InlineKeyboardMarkup:
         ("success", "success", "🟢 سبز / Green"),
         ("danger", "danger", "🔴 قرمز / Red"),
     )
-    rows = [[InlineKeyboardButton(
-        text=label,
-        callback_data=f"qrx:color-set:{project_id}:{reaction_key}:{key}",
-        style=style,
-    )] for key, style, label in styles]
-    rows.append([InlineKeyboardButton(
-        text="⬅️ بازگشت / Back",
-        callback_data=f"qrx:manage:{project_id}",
-    )])
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=label,
+                callback_data=f"qrx:color-set:{project_id}:{reaction_key}:{key}",
+                style=style,
+            )
+        ]
+        for key, style, label in styles
+    ]
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="⬅️ بازگشت / Back",
+                callback_data=f"qrx:colors:{project_id}",
+            )
+        ]
+    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-async def _show_settings(callback: CallbackQuery, project_id: str) -> None:
-    if not isinstance(callback.message, Message):
-        return
-    record = QReactionStorage().get(project_id)
-    enabled = len(record.get("choices", {}))
-    await callback.message.edit_text(
-        "💎 **Q Reactions — تنظیم پنل واکنش**\n\n"
-        "واکنش‌های دلخواه را فعال کن و برای هرکدام رنگ جداگانه انتخاب کن.\n"
-        "هر کاربر فقط یک واکنش فعال برای هر پست دارد؛ انتخاب دوباره آن را حذف می‌کند.\n\n"
-        f"واکنش‌های فعال: {enabled}\n"
-        "فقط کاربران دارای Q Diamond فعال می‌توانند پنل را مدیریت کنند یا واکنش ثبت کنند.",
-        reply_markup=_settings_keyboard(project_id, record),
-        parse_mode="Markdown",
-    )
-
-
-def _load_project_record(project_id: str) -> dict:
+async def _load_authorized_project(callback: CallbackQuery, project_id: str) -> dict:
     project = ButtonProjectStore().find_by_id(project_id)
     if not isinstance(project, dict):
         raise ButtonProjectNotFoundError("Project not found.")
-    return project
-
-
-async def _load_authorized_project(callback: CallbackQuery, project_id: str) -> dict:
-    # The live channel check is authoritative. Managers are represented in the
-    # channel grant list, while project.owner_id intentionally remains the Creator.
-    project = _load_project_record(project_id)
     await ChannelAccessService().verify_and_authorize(
         callback.bot,
         int(project["chat_id"]),
         callback.from_user.id,
     )
     return project
+
+
+async def _show_settings(
+    callback: CallbackQuery,
+    project_id: str,
+    page: int = 0,
+) -> None:
+    if not isinstance(callback.message, Message):
+        return
+    record = QReactionStorage().get(project_id)
+    page = max(0, min(page, _page_count() - 1))
+    enabled = len(record.get("choices", {}))
+    await callback.message.edit_text(
+        "💎 **Q Reactions**\n\n"
+        "واکنش‌ها را از فهرست انتخاب کن. با انتخاب دوباره، واکنش غیرفعال می‌شود.\n"
+        "علامت ✅ یعنی واکنش برای این پست فعال است.\n\n"
+        f"صفحه {page + 1} از {_page_count()}  |  واکنش فعال: {enabled} از {len(REACTION_OPTIONS)}",
+        reply_markup=_settings_keyboard(project_id, record, page),
+        parse_mode="Markdown",
+    )
+
+
+async def _show_colors(callback: CallbackQuery, project_id: str) -> None:
+    if not isinstance(callback.message, Message):
+        return
+    record = QReactionStorage().get(project_id)
+    await callback.message.edit_text(
+        "🎨 **رنگ واکنش‌ها**\n\n"
+        "یک واکنش فعال را انتخاب کن و رنگ آن را تغییر بده.",
+        reply_markup=_colors_keyboard(project_id, record),
+        parse_mode="Markdown",
+    )
 
 
 @router.callback_query(F.data.startswith("qrx:manage:"))
@@ -128,27 +218,62 @@ async def manage_reactions(callback: CallbackQuery) -> None:
     await _show_settings(callback, project_id)
 
 
-@router.callback_query(F.data.startswith("qrx:toggle:"))
-async def toggle_reaction(callback: CallbackQuery) -> None:
+@router.callback_query(F.data.startswith("qrx:page:"))
+async def change_reaction_page(callback: CallbackQuery) -> None:
     await callback.answer()
     if not is_qdiamond_active(callback.from_user.id):
         return
     parts = (callback.data or "").split(":")
     if len(parts) != 4:
         return
-    _, _, project_id, reaction_key = parts
+    project_id = parts[2]
     try:
+        page = int(parts[3])
+        await _load_authorized_project(callback, project_id)
+    except (ValueError, KeyError, ChannelAccessDenied, ButtonProjectNotFoundError):
+        return
+    await _show_settings(callback, project_id, page)
+
+
+@router.callback_query(F.data.startswith("qrx:colors:"))
+async def manage_reaction_colors(callback: CallbackQuery) -> None:
+    await callback.answer()
+    if not is_qdiamond_active(callback.from_user.id):
+        return
+    project_id = (callback.data or "").split(":", 2)[2]
+    try:
+        await _load_authorized_project(callback, project_id)
+    except (KeyError, ValueError, ChannelAccessDenied, ButtonProjectNotFoundError):
+        if isinstance(callback.message, Message):
+            await callback.message.answer("⛔ دسترسی مدیریت این کانال تأیید نشد.")
+        return
+    await _show_colors(callback, project_id)
+
+
+@router.callback_query(F.data.startswith("qrx:toggle:"))
+async def toggle_reaction(callback: CallbackQuery) -> None:
+    await callback.answer()
+    if not is_qdiamond_active(callback.from_user.id):
+        return
+    parts = (callback.data or "").split(":")
+    if len(parts) not in {4, 5}:
+        return
+    _, _, project_id, reaction_key, *page_parts = parts
+    try:
+        page = int(page_parts[0]) if page_parts else 0
         project = await _load_authorized_project(callback, project_id)
-        chat_id, message_id = int(project["chat_id"]), int(project["message_id"])
-        current = QReactionStorage().get(project_id).get("choices", {})
         QReactionStorage().set_enabled(
-            project_id, chat_id, message_id, reaction_key, reaction_key not in current
+            project_id,
+            int(project["chat_id"]),
+            int(project["message_id"]),
+            reaction_key,
+            reaction_key not in QReactionStorage().get(project_id).get("choices", {}),
         )
     except (KeyError, ValueError, ChannelAccessDenied, QReactionError, ButtonProjectNotFoundError):
         if isinstance(callback.message, Message):
-            await callback.message.answer("⛔ تنظیم واکنش انجام نشد. دوباره تلاش کن.")
+            await callback.message.answer("⛔ تغییر واکنش انجام نشد. دوباره تلاش کن.")
         return
-    await _show_settings(callback, project_id)
+    await _show_settings(callback, project_id, page)
 
 
 @router.callback_query(F.data.startswith("qrx:color:"))
@@ -162,11 +287,12 @@ async def choose_reaction_color(callback: CallbackQuery) -> None:
     _, _, project_id, reaction_key = parts
     try:
         await _load_authorized_project(callback, project_id)
-    except (KeyError, ValueError, ChannelAccessDenied, ButtonProjectNotFoundError):
+        record = QReactionStorage().get(project_id)
+        if reaction_key not in record.get("choices", {}):
+            raise QReactionError("Reaction is not enabled.")
+    except (KeyError, ValueError, ChannelAccessDenied, QReactionError, ButtonProjectNotFoundError):
         if isinstance(callback.message, Message):
-            await callback.message.answer("⛔ دسترسی مدیریت این کانال تأیید نشد.")
-        return
-    if reaction_key not in REACTION_OPTIONS:
+            await callback.message.answer("⛔ این واکنش فعال نیست یا دسترسی شما تأیید نشد.")
         return
     if isinstance(callback.message, Message):
         await callback.message.edit_text(
@@ -184,7 +310,12 @@ async def set_reaction_color(callback: CallbackQuery) -> None:
     if len(parts) != 5:
         return
     _, _, project_id, reaction_key, style_key = parts
-    style_map = {"default": None, "primary": "primary", "success": "success", "danger": "danger"}
+    style_map = {
+        "default": None,
+        "primary": "primary",
+        "success": "success",
+        "danger": "danger",
+    }
     try:
         project = await _load_authorized_project(callback, project_id)
         if style_key not in style_map:
@@ -200,7 +331,7 @@ async def set_reaction_color(callback: CallbackQuery) -> None:
         if isinstance(callback.message, Message):
             await callback.message.answer("⛔ رنگ واکنش ذخیره نشد. ابتدا خود واکنش را فعال کن.")
         return
-    await _show_settings(callback, project_id)
+    await _show_colors(callback, project_id)
 
 
 @router.callback_query(F.data.startswith("qrx:apply:"))
@@ -231,7 +362,10 @@ async def apply_reactions(callback: CallbackQuery) -> None:
 @router.callback_query(F.data.startswith("qrx:vote:"))
 async def vote_reaction(callback: CallbackQuery) -> None:
     if not is_qdiamond_active(callback.from_user.id):
-        await callback.answer("Q Reactions فقط برای کاربران Q Diamond فعال است.", show_alert=True)
+        await callback.answer(
+            "Q Reactions فقط برای کاربران Q Diamond فعال است.",
+            show_alert=True,
+        )
         return
     parts = (callback.data or "").split(":")
     if len(parts) != 4:
@@ -258,7 +392,6 @@ async def vote_reaction(callback: CallbackQuery) -> None:
             callback.from_user.id,
             reaction_key,
         )
-        ActivityService().touch(callback.from_user.id)
         markup = build_project_keyboard(project)
         await callback.bot.edit_message_reply_markup(
             chat_id=int(message.chat.id),
