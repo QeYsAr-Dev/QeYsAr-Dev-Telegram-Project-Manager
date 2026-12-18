@@ -366,16 +366,102 @@ class ChannelAccessService:
         if not isinstance(managers, list):
             raise ChannelAccessDenied("Stored channel manager data is invalid.")
         if user_id not in managers:
-            raise ChannelAccessDenied(
-                "You are not an approved Q BUTTON manager for this channel."
-            )
+            raise ChannelAccessDenied("You are not an approved Q BUTTON manager for this channel.")
 
-        if status != "administrator" or not bool(
-            getattr(member, "can_edit_messages", False)
-        ):
+        if status != "administrator" or not bool(getattr(member, "can_edit_messages", False)):
             self.store.remove_manager(chat_id, registered_owner_id, user_id)
             raise ChannelAccessDenied(
                 "Your Telegram channel administrator permission is no longer valid."
+            )
+        return record
+
+    async def verify_can_post(self, bot: Any, chat_id: int, user_id: int) -> dict[str, Any]:
+        "Authorize a creator/approved manager and verify live channel-post rights."
+        try:
+            chat = await bot.get_chat(chat_id=chat_id)
+            if getattr(chat.type, "value", chat.type) != "channel":
+                raise ChannelAccessDenied("The target is not a Telegram channel.")
+
+            bot_info = await bot.get_me()
+            bot_member = await bot.get_chat_member(chat_id=chat_id, user_id=bot_info.id)
+            bot_status = self._status(bot_member)
+            bot_can_post = bot_status == "creator" or (
+                bot_status == "administrator"
+                and bool(getattr(bot_member, "can_post_messages", False))
+            )
+            if not bot_can_post:
+                raise ChannelAccessDenied(
+                    "The bot must be a channel administrator with can_post_messages permission."
+                )
+
+            member = await bot.get_chat_member(chat_id=chat_id, user_id=user_id)
+        except ChannelAccessDenied:
+            raise
+        except Exception as exc:
+            raise ChannelAccessDenied(
+                "Telegram could not verify channel posting permissions."
+            ) from exc
+
+        status = self._status(member)
+        title = str(getattr(chat, "title", "") or chat_id)
+        username = getattr(chat, "username", None)
+        record = self.store.get(chat_id)
+
+        if status == "creator":
+            if record is None:
+                return self.store.register_creator(
+                    chat_id=chat_id,
+                    owner_user_id=user_id,
+                    title=title,
+                    username=username,
+                )
+            if record.get("owner_user_id") != user_id:
+                return self.store.transfer_to_creator(
+                    chat_id=chat_id,
+                    new_owner_user_id=user_id,
+                    title=title,
+                    username=username,
+                )
+            return record
+
+        if not isinstance(record, dict):
+            raise ChannelAccessDenied(
+                "Only the current Telegram channel creator can register this channel in Q BUTTON."
+            )
+
+        owner_user_id = record.get("owner_user_id")
+        if (
+            not isinstance(owner_user_id, int)
+            or isinstance(owner_user_id, bool)
+            or owner_user_id <= 0
+        ):
+            raise ChannelAccessDenied("Stored channel owner data is invalid.")
+        if user_id == owner_user_id:
+            raise ChannelAccessDenied(
+                "The registered owner is no longer the Telegram channel creator."
+            )
+
+        try:
+            owner_member = await bot.get_chat_member(
+                chat_id=chat_id,
+                user_id=owner_user_id,
+            )
+        except Exception as exc:
+            raise ChannelAccessDenied(
+                "The registered channel owner could not be verified."
+            ) from exc
+        if self._status(owner_member) != "creator":
+            raise ChannelAccessDenied(
+                "Channel ownership changed. The new Telegram creator must "
+                "register the channel again."
+            )
+
+        managers = record.get("manager_user_ids", [])
+        if not isinstance(managers, list) or user_id not in managers:
+            raise ChannelAccessDenied("You are not an approved Q BUTTON manager for this channel.")
+        if status != "administrator" or not bool(getattr(member, "can_post_messages", False)):
+            raise ChannelAccessDenied(
+                "You must be an approved channel administrator with can_post_messages permission."
             )
         return record
 
@@ -401,9 +487,7 @@ class ChannelAccessService:
             candidate = await bot.get_chat_member(chat_id=chat_id, user_id=manager_user_id)
             bot_info = await bot.get_me()
         except Exception as exc:
-            raise ChannelAccessDenied(
-                "Telegram could not verify the owner or manager."
-            ) from exc
+            raise ChannelAccessDenied("Telegram could not verify the owner or manager.") from exc
         if manager_user_id == getattr(bot_info, "id", None):
             raise ChannelAccessDenied("The bot account cannot be added as a Q BUTTON manager.")
         if self._status(owner) != "creator":

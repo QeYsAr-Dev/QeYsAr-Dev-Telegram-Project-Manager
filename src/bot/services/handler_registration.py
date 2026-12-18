@@ -15,6 +15,8 @@ from bot.handlers import (
     q_reactions,
     qdiamond_store,
     readme,
+    rich_channel_post,
+    rich_html_catalog,
     rich_message_studio,
     start,
 )
@@ -32,6 +34,8 @@ def register_handlers(
     dispatcher.include_router(channel_management.router)
     dispatcher.include_router(q_reactions.router)
     dispatcher.include_router(rich_message_studio.router)
+    dispatcher.include_router(rich_channel_post.router)
+    dispatcher.include_router(rich_html_catalog.router)
 
     # Keep the existing project-registration workflow available.
     dispatcher.include_router(post.router)

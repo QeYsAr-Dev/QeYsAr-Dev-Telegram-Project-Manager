@@ -44,10 +44,16 @@ class ChannelManagementStates(StatesGroup):
     waiting_for_manager_id = State()
 
 
+class RichChannelPostStates(StatesGroup):
+    waiting_for_html = State()
+    waiting_for_confirmation = State()
+
+
 __all__ = [
     "BotState",
     "ProjectFlowStates",
     "ButtonBuilderStates",
     "ButtonManagementStates",
     "ChannelManagementStates",
+    "RichChannelPostStates",
 ]

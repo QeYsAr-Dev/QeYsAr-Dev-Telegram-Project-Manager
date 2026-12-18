@@ -43,15 +43,9 @@ TIER_LABELS = {
 }
 
 TIER_FEATURES = {
-    "diamond_1": (
-        "واکنش‌ها، پیام پایه، متن، دکمه و پیش‌نمایش"
-    ),
-    "diamond_2": (
-        "تمام امکانات سطح یک، بلوک‌های پیشرفته، رسانه، قالب و فرم"
-    ),
-    "diamond_3": (
-        "تمام قابلیت‌های فعال Q BUTTON و بالاترین محدودیت‌ها"
-    ),
+    "diamond_1": ("واکنش‌ها، پیام پایه، متن، دکمه و پیش‌نمایش"),
+    "diamond_2": ("تمام امکانات سطح یک، بلوک‌های پیشرفته، رسانه، قالب و فرم"),
+    "diamond_3": ("تمام قابلیت‌های فعال Q BUTTON و بالاترین محدودیت‌ها"),
 }
 
 
@@ -73,7 +67,6 @@ def _text(language: str, fa: str, en: str) -> str:
     return fa if language == "fa" else en
 
 
-
 def build_qdiamond_store_message(
     language: str,
     *,
@@ -92,11 +85,7 @@ def build_qdiamond_store_message(
     )
 
     fa = language == "fa"
-    title = (
-        "Q Diamond"
-        if owner_access
-        else ("فروشگاه Q Diamond" if fa else "Q Diamond Store")
-    )
+    title = "Q Diamond" if owner_access else ("فروشگاه Q Diamond" if fa else "Q Diamond Store")
     blocks = [
         InputRichBlockSectionHeading(text=title, size=1),
     ]
@@ -154,9 +143,7 @@ def build_qdiamond_store_message(
             )
         else:
             blocks.append(
-                InputRichBlockParagraph(
-                    text="وضعیت فعلی: رایگان" if fa else "Current status: Free"
-                )
+                InputRichBlockParagraph(text="وضعیت فعلی: رایگان" if fa else "Current status: Free")
             )
 
         descriptions = {
@@ -187,30 +174,21 @@ def build_qdiamond_store_message(
             price = plan.get("price")
             duration = plan.get("duration_days", 30)
             enabled = plan.get("enabled") is True
-            valid_price = (
-                isinstance(price, int)
-                and not isinstance(price, bool)
-                and price > 0
-            )
+            valid_price = isinstance(price, int) and not isinstance(price, bool) and price > 0
             any_purchase_option = any_purchase_option or (enabled and valid_price)
 
             if fa:
-                price_text = (
-                    f"{price} ستاره ⭐" if valid_price else "قیمت هنوز تنظیم نشده"
-                )
+                price_text = f"{price} ستاره ⭐" if valid_price else "قیمت هنوز تنظیم نشده"
                 status = "فعال" if enabled else "غیرفعال"
                 detail = (
                     f"{duration} روز · {descriptions[tier]} · "
                     f"قیمت: {price_text} · وضعیت فروش: {status}"
                 )
             else:
-                price_text = (
-                    f"{price} Stars ⭐" if valid_price else "Price not configured"
-                )
+                price_text = f"{price} Stars ⭐" if valid_price else "Price not configured"
                 status = "Enabled" if enabled else "Disabled"
                 detail = (
-                    f"{duration} days · {descriptions[tier]} · "
-                    f"Price: {price_text} · Sale: {status}"
+                    f"{duration} days · {descriptions[tier]} · Price: {price_text} · Sale: {status}"
                 )
 
             blocks.extend(
@@ -276,7 +254,6 @@ async def show_store_page(message: Message, language: str) -> None:
         ]
     ]
 
-
     owner_access = is_owner(user_id)
     current_rank = TIER_ORDER.get(str(subscription.get("tier")), 0) if subscription else 0
 
@@ -309,6 +286,35 @@ async def show_store_page(message: Message, language: str) -> None:
                     ]
                 )
 
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=(
+                    "✍️ انتشار پیام HTML پیشرفته"
+                    if language == "fa"
+                    else "✍️ Advanced HTML channel post"
+                ),
+                callback_data="richpost:begin",
+                style="success",
+            )
+        ]
+    )
+
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=("📘 راهنمای HTML" if language == "fa" else "📘 HTML guide"),
+                callback_data="htmlcap:help",
+                style="primary",
+            ),
+            InlineKeyboardButton(
+                text=("🧩 قالب‌های HTML" if language == "fa" else "🧩 HTML templates"),
+                callback_data="htmlcap:templates",
+                style="primary",
+            ),
+        ]
+    )
+
     await message.answer_rich(
         rich_message=build_qdiamond_store_message(
             language,
@@ -318,7 +324,6 @@ async def show_store_page(message: Message, language: str) -> None:
         ),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
-
 
 
 @router.callback_query(F.data.startswith("qds:buy:"))
@@ -500,9 +505,7 @@ async def qdiamond_successful_payment(message: Message) -> None:
         f"<p>Expires UTC: {expiry:%Y-%m-%d %H:%M}</p>"
     )
 
-    await message.answer_rich(
-        rich_message=build_rich_message(receipt, language)
-    )
+    await message.answer_rich(rich_message=build_rich_message(receipt, language))
 
 
 @router.message(Command("paysupport"))
@@ -526,6 +529,7 @@ async def qdiamond_payment_support(message: Message) -> None:
 # ============================================================
 # OWNER ADMIN PANEL
 # ============================================================
+
 
 def _admin_keyboard(plans: dict) -> InlineKeyboardMarkup:
     rows = []
@@ -681,10 +685,7 @@ async def _send_admin_report(message: Message) -> None:
         if item.get("currency") == "XTR" and not item.get("redacted")
     )
 
-    pending_fulfillment = [
-        order for order in orders
-        if order.get("status") == "paid"
-    ]
+    pending_fulfillment = [order for order in orders if order.get("status") == "paid"]
 
     lines = [
         "<h2>گزارش Q Diamond</h2>",

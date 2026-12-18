@@ -1,0 +1,494 @@
+from __future__ import annotations
+
+import logging
+
+from aiogram import F, Router
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
+
+from bot.services.channel_ownership import (
+    ChannelAccessDenied,
+    ChannelAccessService,
+    ChannelOwnershipStore,
+)
+from bot.services.language_service import LanguageService
+from bot.services.plan_service import is_qdiamond_active
+from bot.services.rich_html_validation import (
+    validate_rich_html,
+)
+from bot.services.rich_message_service import build_rich_message
+from bot.states import RichChannelPostStates
+
+router = Router()
+logger = logging.getLogger(__name__)
+
+
+def _language(user_id: int) -> str:
+    return LanguageService().get_language(user_id) or "fa"
+
+
+def _locked_text(language: str) -> str:
+    return (
+        "🔒 انتشار HTML پیشرفته به اشتراک فعال Q Diamond نیاز دارد."
+        if language == "fa"
+        else "🔒 Advanced HTML publishing requires an active Q Diamond subscription."
+    )
+
+
+def _is_private(message: Message) -> bool:
+    return getattr(message.chat.type, "value", message.chat.type) == "private"
+
+
+def _channel_keyboard(channels: list[dict], language: str) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for item in channels[:80]:
+        chat_id = item.get("chat_id")
+        if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id >= 0:
+            continue
+        label = str(item.get("title") or chat_id).replace("\n", " ")[:48]
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"📢 {label}",
+                    callback_data=f"richpost:channel:{chat_id}",
+                    style="primary",
+                )
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="⬅️ بازگشت به داشبورد" if language == "fa" else "⬅️ Back to dashboard",
+                callback_data="dashboard:home",
+                style="danger",
+            )
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _draft_keyboard(language: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ تأیید و انتشار" if language == "fa" else "✅ Confirm and publish",
+                    callback_data="richpost:confirm",
+                    style="success",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="✏️ ویرایش HTML" if language == "fa" else "✏️ Edit HTML",
+                    callback_data="richpost:edit",
+                    style="primary",
+                ),
+                InlineKeyboardButton(
+                    text="❌ لغو" if language == "fa" else "❌ Cancel",
+                    callback_data="richpost:cancel",
+                    style="danger",
+                ),
+            ],
+        ]
+    )
+
+
+def _cancel_keyboard(language: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="❌ لغو عملیات" if language == "fa" else "❌ Cancel",
+                    callback_data="richpost:cancel",
+                    style="danger",
+                )
+            ]
+        ]
+    )
+
+
+def _format_help(language: str) -> str:
+    tags = (
+        "h1-h6, p, b/strong, i/em, u/ins, s/strike/del, tg-spoiler, mark, "
+        "sub, sup, a, code, pre, blockquote, expandable blockquote, aside/cite, "
+        "details/summary, hr, br, ul/ol/li و table/thead/tbody/tr/th/td"
+    )
+    sample = (
+        "&lt;h2&gt;عنوان پیام&lt;/h2&gt;\n"
+        "&lt;p&gt;متن با &lt;b&gt;تأکید&lt;/b&gt; و "
+        "&lt;tg-spoiler&gt;بخش مخفی&lt;/tg-spoiler&gt;.&lt;/p&gt;\n"
+        "&lt;blockquote expandable&gt;نقل‌قول بازشونده&lt;/blockquote&gt;\n"
+        '&lt;pre&gt;&lt;code class="language-python"&gt;'
+        "print('QeYsAr')&lt;/code&gt;&lt;/pre&gt;\n"
+        '&lt;a href="https://t.me/QeYsAr_Dev"&gt;کانال سازنده&lt;/a&gt;'
+    )
+    if language == "fa":
+        return (
+            "<h2>✍️ نویسنده پیام HTML</h2>"
+            "<p>کد HTML پیام را در یک پیام متنی ارسال کن. ابتدا پیش‌نمایش ساخته می‌شود؛ "
+            "تا وقتی «تأیید و انتشار» را نزنی، چیزی در کانال منتشر نمی‌شود.</p>"
+            f"<blockquote><p><b>قالب‌بندی‌های قابل استفاده:</b> {tags}</p></blockquote>"
+            "<p><b>نمونه:</b></p>"
+            f"<pre>{sample}</pre>"
+            "<p>تگ‌ها باید درست بسته شوند. ویژگی‌های HTML و لینک‌های نامعتبر رد می‌شوند. "
+            "حداکثر حجم ورودی ۳۲۷۶۸ بایت است.</p>"
+        )
+    return (
+        "<h2>✍️ HTML message composer</h2>"
+        "<p>Send the HTML source as one text message. A preview is shown first; "
+        "nothing is published until you press Confirm and publish.</p>"
+        f"<blockquote><p><b>Available formatting:</b> {tags}</p></blockquote>"
+        "<p><b>Example:</b></p>"
+        f"<pre>{sample}</pre>"
+        "<p>Tags must be balanced. Unsupported HTML attributes and unsafe links are rejected. "
+        "Maximum input size is 32768 bytes.</p>"
+    )
+
+
+async def _begin_picker(
+    message: Message,
+    state: FSMContext,
+    user_id: int,
+    language: str,
+    *,
+    edit: bool,
+) -> None:
+    if not _is_private(message):
+        await message.answer(
+            "این ابزار را در گفتگوی خصوصی ربات اجرا کن."
+            if language == "fa"
+            else "Please use this tool in the bot's private chat."
+        )
+        return
+    if not is_qdiamond_active(user_id):
+        await message.answer(_locked_text(language))
+        return
+
+    await state.clear()
+    channels = ChannelOwnershipStore().list_for_user(user_id)
+    if not channels:
+        text = (
+            "ابتدا کانال را با حساب Creator از مسیر ساخت دکمه جدید در Q BUTTON ثبت کن."
+            if language == "fa"
+            else "First register the channel as its Telegram Creator through Create New Buttons."
+        )
+        if edit:
+            await message.edit_text(text)
+        else:
+            await message.answer(text)
+        return
+
+    heading = (
+        "<h2>انتخاب کانال مقصد</h2><p>پیام HTML در کدام کانال منتشر شود؟</p>"
+        if language == "fa"
+        else "<h2>Choose destination channel</h2><p>Where should the HTML message be published?</p>"
+    )
+    markup = _channel_keyboard(channels, language)
+    rich_message = build_rich_message(heading, language)
+    if edit:
+        await message.edit_text(rich_message=rich_message, reply_markup=markup)
+    else:
+        await message.answer_rich(rich_message=rich_message, reply_markup=markup)
+
+
+@router.message(Command("richpost"))
+async def rich_post_command(message: Message, state: FSMContext) -> None:
+    if message.from_user is None:
+        return
+    await _begin_picker(
+        message,
+        state,
+        message.from_user.id,
+        _language(message.from_user.id),
+        edit=False,
+    )
+
+
+@router.callback_query(F.data == "richpost:begin")
+async def begin_rich_post(callback: CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, Message):
+        return
+    user_id = callback.from_user.id
+    await _begin_picker(
+        callback.message,
+        state,
+        user_id,
+        _language(user_id),
+        edit=True,
+    )
+
+
+@router.callback_query(F.data.startswith("richpost:channel:"))
+async def choose_rich_post_channel(callback: CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, Message):
+        return
+    user_id = callback.from_user.id
+    language = _language(user_id)
+    if not _is_private(callback.message):
+        await callback.message.answer(
+            "این ابزار فقط در گفتگوی خصوصی قابل استفاده است."
+            if language == "fa"
+            else "This tool is available only in a private chat."
+        )
+        return
+    if not is_qdiamond_active(user_id):
+        await callback.message.answer(_locked_text(language))
+        return
+
+    try:
+        chat_id = int((callback.data or "").rsplit(":", 1)[1])
+        channels = ChannelOwnershipStore().list_for_user(user_id)
+        if not any(item.get("chat_id") == chat_id for item in channels):
+            raise ChannelAccessDenied("This channel is not assigned to this Q BUTTON user.")
+        await ChannelAccessService().verify_can_post(callback.bot, chat_id, user_id)
+    except (ValueError, ChannelAccessDenied) as exc:
+        await callback.message.answer(f"⛔ {exc}")
+        return
+
+    await state.clear()
+    await state.update_data(chat_id=chat_id)
+    await state.set_state(RichChannelPostStates.waiting_for_html)
+    try:
+        await callback.message.edit_text(
+            rich_message=build_rich_message(_format_help(language), language),
+            reply_markup=_cancel_keyboard(language),
+        )
+    except (TelegramAPIError, ValueError, TypeError):
+        logger.exception("Unable to show the rich HTML composer prompt.")
+        await callback.message.answer(
+            "نمایش راهنمای HTML انجام نشد. دوباره /richpost را اجرا کن."
+            if language == "fa"
+            else "Could not display the HTML guide. Start again with /richpost."
+        )
+        await state.clear()
+
+
+@router.message(RichChannelPostStates.waiting_for_html)
+async def receive_rich_post_html(message: Message, state: FSMContext) -> None:
+    if message.from_user is None or not message.text or not _is_private(message):
+        return
+    user_id = message.from_user.id
+    language = _language(user_id)
+    if not is_qdiamond_active(user_id):
+        await state.clear()
+        await message.answer(_locked_text(language))
+        return
+
+    data = await state.get_data()
+    chat_id = data.get("chat_id")
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id >= 0:
+        await state.clear()
+        await message.answer(
+            "درخواست منقضی شده است. دوباره /richpost را اجرا کن."
+            if language == "fa"
+            else "The request expired. Start again with /richpost."
+        )
+        return
+
+    try:
+        html_content = validate_rich_html(message.text)
+        await ChannelAccessService().verify_can_post(message.bot, chat_id, user_id)
+        preview = build_rich_message(html_content, language)
+        await message.answer_rich(
+            rich_message=preview,
+            reply_markup=_draft_keyboard(language),
+        )
+    except (ValueError, TypeError) as exc:
+        await message.answer(
+            (f"HTML قابل قبول نیست: {exc}\n\nکد را اصلاح و دوباره ارسال کن.")
+            if language == "fa"
+            else f"HTML is not valid: {exc}\n\nPlease revise and send it again."
+        )
+        return
+    except ChannelAccessDenied as exc:
+        await message.answer(f"⛔ {exc}")
+        await state.clear()
+        return
+    except TelegramAPIError:
+        logger.exception("Telegram rejected the rich HTML preview.")
+        await message.answer(
+            "تلگرام نتوانست این HTML را نمایش دهد. تگ‌های پشتیبانی‌شده را بررسی کن."
+            if language == "fa"
+            else "Telegram could not render this HTML. Check the supported tags."
+        )
+        return
+
+    await state.update_data(html_content=html_content)
+    await state.set_state(RichChannelPostStates.waiting_for_confirmation)
+
+
+@router.callback_query(
+    RichChannelPostStates.waiting_for_confirmation,
+    F.data == "richpost:edit",
+)
+async def edit_rich_post(callback: CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, Message):
+        return
+    language = _language(callback.from_user.id)
+    if not is_qdiamond_active(callback.from_user.id):
+        await state.clear()
+        await callback.message.answer(_locked_text(language))
+        return
+    await state.set_state(RichChannelPostStates.waiting_for_html)
+    prompt = (
+        "نسخه اصلاح‌شده HTML را بفرست؛ تا تأیید نهایی چیزی منتشر نمی‌شود."
+        if language == "fa"
+        else "Send the revised HTML. Nothing is published until you confirm."
+    )
+    await callback.message.edit_text(
+        rich_message=build_rich_message(f"<p>{prompt}</p>", language),
+        reply_markup=_cancel_keyboard(language),
+    )
+
+
+@router.callback_query(F.data == "richpost:cancel")
+async def cancel_rich_post(callback: CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    await state.clear()
+    if not isinstance(callback.message, Message):
+        return
+    language = _language(callback.from_user.id)
+    text = "انتشار پیام لغو شد." if language == "fa" else "HTML publishing was cancelled."
+    await callback.message.edit_text(
+        rich_message=build_rich_message(f"<p>{text}</p>", language),
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text=(
+                            "✍️ ساخت پیام HTML جدید"
+                            if language == "fa"
+                            else "✍️ Compose another HTML post"
+                        ),
+                        callback_data="richpost:begin",
+                        style="primary",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        text="بازگشت به داشبورد" if language == "fa" else "Back to dashboard",
+                        callback_data="dashboard:home",
+                        style="danger",
+                    )
+                ],
+            ]
+        ),
+    )
+
+
+@router.callback_query(
+    RichChannelPostStates.waiting_for_confirmation,
+    F.data == "richpost:confirm",
+)
+async def confirm_rich_post(callback: CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, Message):
+        return
+    user_id = callback.from_user.id
+    language = _language(user_id)
+    if not is_qdiamond_active(user_id):
+        await state.clear()
+        await callback.message.answer(_locked_text(language))
+        return
+
+    data = await state.get_data()
+    chat_id = data.get("chat_id")
+    html_content = data.get("html_content")
+    if (
+        isinstance(chat_id, bool)
+        or not isinstance(chat_id, int)
+        or chat_id >= 0
+        or not isinstance(html_content, str)
+        or not html_content.strip()
+    ):
+        await state.clear()
+        await callback.message.answer(
+            "پیش‌نویس پیدا نشد. دوباره /richpost را اجرا کن."
+            if language == "fa"
+            else "Draft not found. Start again with /richpost."
+        )
+        return
+
+    try:
+        html_content = validate_rich_html(html_content)
+        record = await ChannelAccessService().verify_can_post(
+            callback.bot,
+            chat_id,
+            user_id,
+        )
+        sent = await callback.bot.send_rich_message(
+            chat_id=chat_id,
+            rich_message=build_rich_message(html_content, language),
+        )
+    except (ChannelAccessDenied, ValueError, TypeError) as exc:
+        await callback.message.answer(f"⛔ {exc}")
+        return
+    except TelegramAPIError:
+        logger.exception("Unable to publish Q Diamond rich channel message.")
+        await callback.message.answer(
+            "انتشار انجام نشد. مجوز can_post_messages ربات و سازگاری HTML را بررسی کن."
+            if language == "fa"
+            else "Publishing failed. Check the bot's can_post_messages right and the HTML."
+        )
+        return
+
+    await state.clear()
+    message_id = getattr(sent, "message_id", None)
+    username = record.get("username") if isinstance(record, dict) else None
+    if isinstance(message_id, int):
+        post_reference = (
+            f"<p>شناسه پیام: <code>{message_id}</code></p>"
+            if language == "fa"
+            else (f"<p>Message ID: <code>{message_id}</code></p>")
+        )
+    else:
+        post_reference = ""
+    if isinstance(username, str) and username and isinstance(message_id, int):
+        post_reference += (
+            f'<p><a href="https://t.me/{username}/{message_id}">مشاهده پست منتشرشده</a></p>'
+            if language == "fa"
+            else f'<p><a href="https://t.me/{username}/{message_id}">Open published post</a></p>'
+        )
+    result = (
+        "<h2>✅ پیام HTML در کانال منتشر شد.</h2>"
+        if language == "fa"
+        else "<h2>✅ HTML message published to the channel.</h2>"
+    ) + post_reference
+    await callback.message.edit_text(
+        rich_message=build_rich_message(result, language),
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text=(
+                            "✍️ ساخت پیام HTML جدید"
+                            if language == "fa"
+                            else "✍️ Compose another HTML post"
+                        ),
+                        callback_data="richpost:begin",
+                        style="primary",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        text="بازگشت به داشبورد" if language == "fa" else "Back to dashboard",
+                        callback_data="dashboard:home",
+                        style="danger",
+                    )
+                ],
+            ]
+        ),
+    )
+
+
+__all__ = ["router"]

@@ -5,6 +5,7 @@ from bot.handlers import (
     dashboard,
     project_management,
     q_reactions,
+    rich_channel_post,
 )
 from bot.main import build_dispatcher
 
@@ -22,3 +23,4 @@ def test_build_dispatcher_registers_q_buttons_routers(tmp_path) -> None:
     assert project_management.router in registered
     assert channel_management.router in registered
     assert q_reactions.router in registered
+    assert rich_channel_post.router in registered

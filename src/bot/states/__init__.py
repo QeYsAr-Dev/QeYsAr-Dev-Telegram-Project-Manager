@@ -4,6 +4,7 @@ from .states import (
     ButtonManagementStates,
     ChannelManagementStates,
     ProjectFlowStates,
+    RichChannelPostStates,
 )
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "ButtonBuilderStates",
     "ButtonManagementStates",
     "ChannelManagementStates",
+    "RichChannelPostStates",
 ]
