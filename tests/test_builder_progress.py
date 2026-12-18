@@ -62,6 +62,7 @@ def test_builder_completion_returns_the_persistent_dashboard_reply_keyboard():
         "primary",
         "primary",
         "primary",
+        "primary",
         "danger",
     ]
 

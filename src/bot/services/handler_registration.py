@@ -14,6 +14,7 @@ from bot.handlers import (
     project_management,
     q_reactions,
     readme,
+    rich_message_studio,
     start,
 )
 
@@ -28,6 +29,7 @@ def register_handlers(
     dispatcher.include_router(project_management.router)
     dispatcher.include_router(channel_management.router)
     dispatcher.include_router(q_reactions.router)
+    dispatcher.include_router(rich_message_studio.router)
 
     # Keep the existing project-registration workflow available.
     dispatcher.include_router(post.router)

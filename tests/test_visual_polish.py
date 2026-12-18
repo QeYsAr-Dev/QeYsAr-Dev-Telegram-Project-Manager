@@ -65,11 +65,13 @@ def test_dashboard_uses_the_requested_reply_keyboard_colors_and_blue_reopen_butt
 
     assert isinstance(full_menu, ReplyKeyboardMarkup)
     assert isinstance(compact_menu, ReplyKeyboardMarkup)
-    assert [len(row) for row in full_menu.keyboard] == [2, 2, 1, 1]
+    assert [len(row) for row in full_menu.keyboard] == [2, 2, 1, 1, 1]
     full_buttons = [button for row in full_menu.keyboard for button in row]
+    assert dashboard_action_for_text(full_menu.keyboard[3][0].text, "fa") == "studio"
     assert [button.style for button in full_buttons] == [
         "success",
         "success",
+        "primary",
         "primary",
         "primary",
         "primary",

@@ -121,6 +121,7 @@ DASHBOARD_LABELS = {
         "coin": "💎 اشتراک Q Diamond",
         "history": "📜 تاریخچه",
         "help": "❓ راهنما",
+        "studio": "✍️ استودیوی پیام پیشرفته",
         "creator": "📢 کانال سازنده",
         "close": "✖️ بستن منو",
     },
@@ -132,6 +133,7 @@ DASHBOARD_LABELS = {
         "coin": "💎 Q Diamond Subscription",
         "history": "📜 History",
         "help": "❓ Help",
+        "studio": "✍️ Advanced Message Studio",
         "creator": "📢 Creator Channel",
         "close": "✖️ Close Menu",
     },
@@ -231,6 +233,7 @@ def dashboard_keyboard(language: str) -> ReplyKeyboardMarkup:
                 KeyboardButton(text=labels["settings"], style="primary"),
             ],
             [KeyboardButton(text=labels["stats"], style="primary")],
+            [KeyboardButton(text=labels["studio"], style="primary")],
             [KeyboardButton(text=labels["close"], style="danger")],
         ],
         resize_keyboard=True,
@@ -557,6 +560,12 @@ async def _handle_dashboard_action(
     action: str,
     language: str,
 ) -> None:
+    if action == "studio":
+        from bot.handlers.rich_message_studio import show_studio_menu
+
+        await show_studio_menu(message, state, language)
+        return
+
     if action == "new":
         await _begin_builder(message, state, language)
         return

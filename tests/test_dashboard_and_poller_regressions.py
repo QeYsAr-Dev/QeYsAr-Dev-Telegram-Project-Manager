@@ -31,20 +31,28 @@ def test_dashboard_uses_green_primary_actions_blue_secondary_actions_and_red_clo
     keyboard = dashboard_keyboard("fa")
 
     assert isinstance(keyboard, ReplyKeyboardMarkup)
-    assert [len(row) for row in keyboard.keyboard] == [2, 2, 1, 1]
+    assert [len(row) for row in keyboard.keyboard] == [2, 2, 1, 1, 1]
     help_button, new_button = keyboard.keyboard[0]
     diamond_button, settings_button = keyboard.keyboard[1]
     stats_button = keyboard.keyboard[2][0]
-    close_button = keyboard.keyboard[3][0]
+    studio_button = keyboard.keyboard[3][0]
+    close_button = keyboard.keyboard[4][0]
 
     assert help_button.text == "❓ راهنما"
     assert new_button.text == "🛠️ ساخت دکمه جدید"
     assert diamond_button.text == "💎 اشتراک Q Diamond"
     assert settings_button.text == "⚙️ تنظیمات"
     assert stats_button.text == "📊 آمار و گزارش"
+    assert studio_button.text == "✍️ استودیوی پیام پیشرفته"
     assert close_button.text == "⬇️ بستن منو"
     assert help_button.style == new_button.style == "success"
-    assert diamond_button.style == settings_button.style == stats_button.style == "primary"
+    assert (
+        diamond_button.style
+        == settings_button.style
+        == stats_button.style
+        == studio_button.style
+        == "primary"
+    )
     assert close_button.style == "danger"
     assert keyboard.is_persistent is True
     assert keyboard.resize_keyboard is True
@@ -56,16 +64,18 @@ def test_english_dashboard_preserves_order_and_button_styles():
     rows = keyboard.keyboard
 
     assert isinstance(keyboard, ReplyKeyboardMarkup)
-    assert [len(row) for row in rows] == [2, 2, 1, 1]
+    assert [len(row) for row in rows] == [2, 2, 1, 1, 1]
     assert rows[0][0].text == "❓ Help"
     assert rows[0][1].text == "🛠️ Create New Buttons"
     assert rows[1][0].text == "💎 Q Diamond Subscription"
     assert rows[1][1].text == "⚙️ Settings"
     assert rows[2][0].text == "📊 Analytics & Reports"
-    assert rows[3][0].text == "⬇️ Hide Menu"
+    assert rows[3][0].text == "✍️ Advanced Message Studio"
+    assert rows[4][0].text == "⬇️ Hide Menu"
     assert [button.style for row in rows for button in row] == [
         "success",
         "success",
+        "primary",
         "primary",
         "primary",
         "primary",
@@ -119,6 +129,7 @@ async def test_show_dashboard_sends_rich_creator_url_and_persistent_blue_reply_k
         "primary",
         "primary",
         "primary",
+        "primary",
         "danger",
     ]
 
@@ -144,6 +155,7 @@ def test_stats_submenu_contains_projects_and_history_as_separate_blue_actions():
 
 def test_dashboard_reply_labels_resolve_current_and_legacy_actions():
     assert dashboard_action_for_text("🛠️ ساخت دکمه جدید", "fa") == "new"
+    assert dashboard_action_for_text("✍️ استودیوی پیام پیشرفته", "fa") == "studio"
     assert dashboard_action_for_text("📂 My Projects", "fa") == "projects"
     assert dashboard_action_for_text("⬇️ بستن منو", "fa") == "close"
     assert dashboard_action_for_text("⬆️ نمایش منو", "fa") == "open"
