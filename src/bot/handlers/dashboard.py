@@ -664,10 +664,9 @@ async def _handle_dashboard_action(
         return
 
     if action in {"coin", "diamond"}:
-        await message.answer_rich(
-            rich_message=build_dashboard_message(page_text(language, "coin"), language),
-            reply_markup=page_keyboard(language),
-        )
+        from bot.handlers.qdiamond_store import show_store_page
+
+        await show_store_page(message, language)
 
 
 @router.message(F.text.in_(DASHBOARD_BUTTON_LABELS))

@@ -13,6 +13,7 @@ from bot.handlers import (
     post,
     project_management,
     q_reactions,
+    qdiamond_store,
     readme,
     rich_message_studio,
     start,
@@ -25,6 +26,7 @@ def register_handlers(
     # Main Q BUTTON experience and its channel-scoped extensions.
     dispatcher.include_router(start.router)
     dispatcher.include_router(dashboard.router)
+    dispatcher.include_router(qdiamond_store.router)
     dispatcher.include_router(button_builder.router)
     dispatcher.include_router(project_management.router)
     dispatcher.include_router(channel_management.router)

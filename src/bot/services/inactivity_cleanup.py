@@ -13,6 +13,7 @@ from bot.services.channel_ownership import ChannelOwnershipStore
 from bot.services.language_service import LanguageService
 from bot.services.post_quota_service import PostQuotaService
 from bot.services.q_reactions_service import QReactionStorage
+from bot.services.qdiamond_commerce import QDiamondPurchaseOrderStore
 from bot.services.qdiamond_tiers import QDiamondTierService, is_owner
 from bot.services.rich_message_studio import RichMessageStudioStore
 
@@ -47,6 +48,7 @@ class InactivityCleanupService:
         self.channels = ChannelOwnershipStore()
         self.reactions = QReactionStorage()
         self.studio = RichMessageStudioStore()
+        self.orders = QDiamondPurchaseOrderStore()
         self.languages = LanguageService()
         self.states = StateStorage()
         self.fsm = fsm_storage or PersistentFileStorage()
@@ -90,7 +92,7 @@ class InactivityCleanupService:
             "q_reactions.json",
             "post_quota.json",
             "qdiamond_plans.json",
-            "qdiamond_subscriptions.json",
++
             "rich_message_studio.json",
             "user_languages.json",
             "states.json",
@@ -135,6 +137,8 @@ class InactivityCleanupService:
             await self.fsm.delete_user(user_id)
             self.quota.delete_user_data(user_id)
             self.tiers.delete_subscription(user_id)
+            self.tiers.redact_user_transactions(user_id)
+            self.orders.delete_user_data(user_id)
             self.studio.delete_user_data(user_id)
             from bot.services.registry_service import ProjectRegistry
 
