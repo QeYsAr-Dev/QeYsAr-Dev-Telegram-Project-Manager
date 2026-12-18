@@ -33,11 +33,15 @@ def _configured_premium_user_ids() -> set[int]:
 
 
 def get_user_plan(user_id: int) -> str:
-    """Return premium for the owner, test allowlist, or active legacy VIP."""
+    """Return premium for owner, test allowlist, active Q Diamond, or legacy VIP."""
     if is_owner(user_id):
         return PREMIUM_PLAN
 
     if user_id in _configured_premium_user_ids():
+        return PREMIUM_PLAN
+
+    # Q Diamond Stars subscriptions are stored separately from legacy VIP records.
+    if get_user_tier(user_id) != "free":
         return PREMIUM_PLAN
 
     if PostQuotaService().is_vip_active(user_id):

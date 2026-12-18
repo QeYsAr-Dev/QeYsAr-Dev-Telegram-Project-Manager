@@ -17,13 +17,14 @@ from bot.services.language_service import LanguageService
 from bot.services.worker_poller import WorkerPoller
 
 
-def test_force_join_keyboard_has_three_blue_channel_links_and_green_check():
+def test_force_join_keyboard_has_one_channel_link_and_green_check():
     keyboard = force_join_keyboard("fa")
 
-    assert len(keyboard.inline_keyboard) == 4
-    channel_buttons = [row[0] for row in keyboard.inline_keyboard[:3]]
-    check_button = keyboard.inline_keyboard[3][0]
+    assert len(keyboard.inline_keyboard) == 2
+    channel_buttons = [row[0] for row in keyboard.inline_keyboard[:1]]
+    check_button = keyboard.inline_keyboard[1][0]
 
+    assert [button.url for button in channel_buttons] == ["https://t.me/QeYsAr_Dev"]
     assert [button.url for button in channel_buttons] == [url for _, url in REQUIRED_CHANNELS]
     assert all(button.text == "عضویت در کانال" for button in channel_buttons)
     assert all(button.style == "primary" for button in channel_buttons)
@@ -32,32 +33,22 @@ def test_force_join_keyboard_has_three_blue_channel_links_and_green_check():
     assert check_button.style == "success"
 
 
-async def test_membership_requires_all_three_channels():
+async def test_membership_requires_the_configured_channel():
     bot = MagicMock()
-    bot.get_chat_member = AsyncMock(
-        side_effect=[
-            SimpleNamespace(status="member"),
-            SimpleNamespace(status="administrator"),
-            SimpleNamespace(status="creator"),
-        ]
-    )
+    bot.get_chat_member = AsyncMock(return_value=SimpleNamespace(status="member"))
 
     assert await is_channel_member(bot, 77) is True
     checked = {call.kwargs["chat_id"] for call in bot.get_chat_member.await_args_list}
-    assert checked == {channel for channel, _ in REQUIRED_CHANNELS}
+    assert checked == {"@QeYsAr_Dev"}
+    bot.get_chat_member.assert_awaited_once()
 
 
-async def test_membership_fails_when_any_required_channel_is_missing():
+async def test_membership_fails_when_the_required_channel_is_missing():
     bot = MagicMock()
-    bot.get_chat_member = AsyncMock(
-        side_effect=[
-            SimpleNamespace(status="member"),
-            SimpleNamespace(status="left"),
-            SimpleNamespace(status="member"),
-        ]
-    )
+    bot.get_chat_member = AsyncMock(return_value=SimpleNamespace(status="left"))
 
     assert await is_channel_member(bot, 77) is False
+    bot.get_chat_member.assert_awaited_once()
 
 
 async def test_force_join_middleware_caches_successful_membership_for_builder_callbacks(

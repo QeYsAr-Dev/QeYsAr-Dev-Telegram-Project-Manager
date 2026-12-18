@@ -112,12 +112,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "force_join_verified_alert": "✅ عضویت شما تأیید شد.",
         "force_join_verified_message": "✅ عضویت شما تأیید شد و پنل Q BUTTON باز شد.",
         "force_join_not_member_alert": (
-            "عضویت شما در هر سه کانال تأیید نشده است. پس از عضویت، دوباره بررسی کن."
+            "عضویت شما در کانال تأیید نشده است. پس از عضویت، دوباره بررسی کن."
         ),
-        "force_join_callback_alert": "برای ادامه، ابتدا عضو هر سه کانال شو.",
+        "force_join_callback_alert": "برای ادامه، ابتدا عضو کانال شو.",
         "force_join_required": (
-            "🔔 برای استفاده از Q BUTTON، ابتدا عضو هر سه کانال زیر شو.\n\n"
-            "✅ پس از عضویت در هر سه کانال، دکمه «بررسی عضویت» را بزن."
+            "🔔 برای استفاده از Q BUTTON، ابتدا عضو کانال زیر شو.\n\n"
+            "✅ پس از عضویت در کانال، دکمه «بررسی عضویت» را بزن."
         ),
         "project_not_found": "پروژه پیدا نشد یا به این پروژه دسترسی ندارید.",
         "project_detail": "📌 پست ذخیره\u200cشده\n"
@@ -271,12 +271,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "force_join_verified_alert": "✅ Your membership has been verified.",
         "force_join_verified_message": "✅ Membership verified. The Q BUTTON dashboard is open.",
         "force_join_not_member_alert": (
-            "Membership in all three channels is not verified yet. Join them, then check again."
+            "Membership in the required channel is not verified yet. Join them, then check again."
         ),
-        "force_join_callback_alert": "Join all three channels before continuing.",
+        "force_join_callback_alert": "Join the required channel before continuing.",
         "force_join_required": (
-            "🔔 To use Q BUTTON, first join all three channels below.\n\n"
-            "✅ After joining all three channels, tap “Check membership”."
+            "🔔 To use Q BUTTON, first join the required channel below.\n\n"
+            "✅ After joining the required channel, tap “Check membership”."
         ),
         "project_not_found": "Project not found or you do not have access to it.",
         "project_detail": "📌 Saved post\n"

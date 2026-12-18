@@ -36,3 +36,28 @@ def test_premium_allowlist_is_ignored_outside_pytest(monkeypatch):
 
     assert get_user_plan(1234) == FREE_PLAN
     assert get_max_buttons(1234) == 5
+
+
+
+def test_active_qdiamond_subscription_grants_ten_button_capacity(monkeypatch):
+    from bot.services import plan_service
+
+    class ActiveTierStore:
+        @staticmethod
+        def get_tier(user_id, *, now=None):
+            return "diamond_2" if user_id == 1234 else "free"
+
+    class NoLegacyVip:
+        @staticmethod
+        def is_vip_active(user_id):
+            return False
+
+    monkeypatch.delenv("QBUTTON_OWNER_ID", raising=False)
+    monkeypatch.delenv("QBUTTONS_PREMIUM_USER_IDS", raising=False)
+    monkeypatch.setattr(plan_service, "QDiamondTierService", lambda: ActiveTierStore())
+    monkeypatch.setattr(plan_service, "PostQuotaService", lambda: NoLegacyVip())
+
+    assert plan_service.get_user_plan(1234) == PREMIUM_PLAN
+    assert plan_service.get_max_buttons(1234) == 10
+    assert plan_service.get_user_plan(9999) == FREE_PLAN
+    assert plan_service.get_max_buttons(9999) == 5

@@ -29,6 +29,8 @@ from bot.services.qdiamond_tiers import (
 )
 from bot.services.rich_message_service import build_rich_message
 
+CREATOR_CHANNEL_URL = "https://t.me/QeYsAr_Dev"
+
 router = Router()
 logger = logging.getLogger(__name__)
 
@@ -71,6 +73,190 @@ def _text(language: str, fa: str, en: str) -> str:
     return fa if language == "fa" else en
 
 
+
+def build_qdiamond_store_message(
+    language: str,
+    *,
+    owner_access: bool,
+    subscription: dict | None,
+    plans: dict,
+):
+    """Build the Q Diamond page with a native in-message creator button."""
+    from aiogram.types import (
+        InputRichBlockButtons,
+        InputRichBlockDivider,
+        InputRichBlockParagraph,
+        InputRichBlockSectionHeading,
+        InputRichMessage,
+        RichMessageButton,
+    )
+
+    fa = language == "fa"
+    title = (
+        "Q Diamond"
+        if owner_access
+        else ("فروشگاه Q Diamond" if fa else "Q Diamond Store")
+    )
+    blocks = [
+        InputRichBlockSectionHeading(text=title, size=1),
+    ]
+
+    if owner_access:
+        blocks.append(
+            InputRichBlockParagraph(
+                text=(
+                    "دسترسی مالک به‌صورت دائمی و بدون پرداخت فعال است."
+                    if fa
+                    else "Owner access is permanent and requires no payment."
+                )
+            )
+        )
+    else:
+        blocks.extend(
+            [
+                InputRichBlockParagraph(
+                    text=(
+                        "سه سطح اشتراک برای امکانات مختلف Q BUTTON."
+                        if fa
+                        else "Three subscription levels for Q BUTTON features."
+                    )
+                ),
+                InputRichBlockParagraph(
+                    text=(
+                        "پرداخت اشتراک دیجیتال از طریق Telegram Stars انجام می‌شود."
+                        if fa
+                        else "Digital subscription payments use Telegram Stars."
+                    )
+                ),
+            ]
+        )
+
+        if subscription:
+            expiry_text = subscription.get("expires_at")
+            label = _tier_label(str(subscription.get("tier", "free")), language)
+            if isinstance(expiry_text, str):
+                expiry = datetime.fromisoformat(expiry_text).astimezone(UTC)
+                suffix = (
+                    f" · انقضا UTC: {expiry:%Y-%m-%d %H:%M}"
+                    if fa
+                    else f" · Expires UTC: {expiry:%Y-%m-%d %H:%M}"
+                )
+            else:
+                suffix = ""
+            blocks.append(
+                InputRichBlockParagraph(
+                    text=(
+                        f"اشتراک فعال: {label}{suffix}"
+                        if fa
+                        else f"Active subscription: {label}{suffix}"
+                    )
+                )
+            )
+        else:
+            blocks.append(
+                InputRichBlockParagraph(
+                    text="وضعیت فعلی: رایگان" if fa else "Current status: Free"
+                )
+            )
+
+        descriptions = {
+            "diamond_1": (
+                "واکنش‌ها، پیام پایه، متن، دکمه و پیش‌نمایش"
+                if fa
+                else "Reactions, basic rich messages, text, buttons and preview."
+            ),
+            "diamond_2": (
+                "تمام امکانات سطح یک، بلوک‌های پیشرفته، رسانه، قالب و فرم"
+                if fa
+                else "Tier I plus advanced blocks, media, templates and forms."
+            ),
+            "diamond_3": (
+                "تمام قابلیت‌های فعال Q BUTTON و بالاترین محدودیت‌ها"
+                if fa
+                else "All enabled Q BUTTON features and highest limits."
+            ),
+        }
+
+        any_purchase_option = False
+        for tier in TIERS:
+            plan = plans.get(tier, {})
+            if not isinstance(plan, dict):
+                continue
+
+            label = _tier_label(tier, language)
+            price = plan.get("price")
+            duration = plan.get("duration_days", 30)
+            enabled = plan.get("enabled") is True
+            valid_price = (
+                isinstance(price, int)
+                and not isinstance(price, bool)
+                and price > 0
+            )
+            any_purchase_option = any_purchase_option or (enabled and valid_price)
+
+            if fa:
+                price_text = (
+                    f"{price} ستاره ⭐" if valid_price else "قیمت هنوز تنظیم نشده"
+                )
+                status = "فعال" if enabled else "غیرفعال"
+                detail = (
+                    f"{duration} روز · {descriptions[tier]} · "
+                    f"قیمت: {price_text} · وضعیت فروش: {status}"
+                )
+            else:
+                price_text = (
+                    f"{price} Stars ⭐" if valid_price else "Price not configured"
+                )
+                status = "Enabled" if enabled else "Disabled"
+                detail = (
+                    f"{duration} days · {descriptions[tier]} · "
+                    f"Price: {price_text} · Sale: {status}"
+                )
+
+            blocks.extend(
+                [
+                    InputRichBlockDivider(),
+                    InputRichBlockSectionHeading(text=label, size=2),
+                    InputRichBlockParagraph(text=detail),
+                ]
+            )
+
+        if not any_purchase_option:
+            blocks.append(
+                InputRichBlockParagraph(
+                    text=(
+                        "فروش پلن‌ها هنوز توسط مالک قیمت‌گذاری و فعال نشده است."
+                        if fa
+                        else "Plan prices and sales have not been configured by the owner yet."
+                    )
+                )
+            )
+
+    blocks.extend(
+        [
+            InputRichBlockDivider(),
+            InputRichBlockParagraph(
+                text=(
+                    "برای دریافت اطلاعیه‌ها و آخرین به‌روزرسانی‌ها، کانال سازنده را دنبال کن."
+                    if fa
+                    else "Follow the creator channel for announcements and updates."
+                )
+            ),
+            InputRichBlockButtons(
+                buttons=[
+                    RichMessageButton(
+                        text="📢 کانال سازنده" if fa else "📢 Creator Channel",
+                        url=CREATOR_CHANNEL_URL,
+                        style="success",
+                    )
+                ],
+                align="center",
+            ),
+        ]
+    )
+    return InputRichMessage(blocks=blocks, is_rtl=fa)
+
+
 async def show_store_page(message: Message, language: str) -> None:
     if message.from_user is None:
         return
@@ -90,86 +276,17 @@ async def show_store_page(message: Message, language: str) -> None:
         ]
     ]
 
-    if is_owner(user_id):
-        body = (
-            "<h2>Q Diamond</h2>"
-            "<p>دسترسی مالک به‌صورت دائمی و بدون پرداخت فعال است.</p>"
-            if language == "fa"
-            else "<h2>Q Diamond</h2><p>Owner access is permanent and requires no payment.</p>"
-        )
-    else:
-        body = (
-            "<h2>فروشگاه Q Diamond</h2>"
-            "<p>سه سطح اشتراک برای امکانات مختلف Q BUTTON.</p>"
-            "<p>پرداخت اشتراک دیجیتال از طریق Telegram Stars انجام می‌شود.</p>"
-            if language == "fa"
-            else "<h2>Q Diamond Store</h2>"
-            "<p>Three subscription levels for Q BUTTON features.</p>"
-            "<p>Digital subscription payments use Telegram Stars.</p>"
-        )
 
-        if subscription:
-            expiry = datetime.fromisoformat(subscription["expires_at"]).astimezone(UTC)
-            active_label = _tier_label(str(subscription["tier"]), language)
+    owner_access = is_owner(user_id)
+    current_rank = TIER_ORDER.get(str(subscription.get("tier")), 0) if subscription else 0
 
-            body += (
-                f"<p><b>اشتراک فعال:</b> {html.escape(active_label)}"
-                f" · انقضا UTC: {expiry:%Y-%m-%d %H:%M}</p>"
-                if language == "fa"
-                else f"<p><b>Active subscription:</b> {html.escape(active_label)}"
-                f" · Expires UTC: {expiry:%Y-%m-%d %H:%M}</p>"
-            )
-            current_rank = TIER_ORDER.get(str(subscription.get("tier")), 0)
-        else:
-            body += (
-                "<p>وضعیت فعلی: رایگان</p>"
-                if language == "fa"
-                else "<p>Current status: Free</p>"
-            )
-            current_rank = 0
-
+    if not owner_access:
         for tier in TIERS:
             plan = plans.get(tier, {})
-
             if not isinstance(plan, dict):
                 continue
-
-            label = _tier_label(tier, language)
             price = plan.get("price")
-            duration = plan.get("duration_days", 30)
             enabled = plan.get("enabled") is True
-
-            if language == "fa":
-                price_text = (
-                    f"{price} ستاره ⭐"
-                    if isinstance(price, int) and not isinstance(price, bool)
-                    else "قیمت هنوز تنظیم نشده"
-                )
-                availability = "فعال" if enabled else "غیرفعال"
-                body += (
-                    f"<p><b>{html.escape(label)}</b> · {duration} روز"
-                    f"<br/>امکانات: {TIER_FEATURES[tier]}"
-                    f"<br/>قیمت: {price_text}"
-                    f" · وضعیت فروش: {availability}</p>"
-                )
-            else:
-                descriptions = {
-                    "diamond_1": "Reactions, basic rich messages, text, buttons and preview.",
-                    "diamond_2": "Tier I plus advanced blocks, media, templates and forms.",
-                    "diamond_3": "All enabled Q BUTTON features and highest limits.",
-                }
-                price_text = (
-                    f"{price} Stars ⭐"
-                    if isinstance(price, int) and not isinstance(price, bool)
-                    else "Price not configured"
-                )
-                body += (
-                    f"<p><b>{html.escape(label)}</b> · {duration} days"
-                    f"<br/>Features: {descriptions[tier]}"
-                    f"<br/>Price: {price_text}"
-                    f" · Sale: {'Enabled' if enabled else 'Disabled'}</p>"
-                )
-
             if (
                 enabled
                 and isinstance(price, int)
@@ -177,6 +294,7 @@ async def show_store_page(message: Message, language: str) -> None:
                 and price > 0
                 and TIER_ORDER[tier] >= current_rank
             ):
+                label = _tier_label(tier, language)
                 rows.append(
                     [
                         InlineKeyboardButton(
@@ -192,9 +310,15 @@ async def show_store_page(message: Message, language: str) -> None:
                 )
 
     await message.answer_rich(
-        rich_message=build_rich_message(body, language),
+        rich_message=build_qdiamond_store_message(
+            language,
+            owner_access=owner_access,
+            subscription=subscription,
+            plans=plans,
+        ),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
+
 
 
 @router.callback_query(F.data.startswith("qds:buy:"))
@@ -625,7 +749,18 @@ async def _send_admin_report(message: Message) -> None:
 
 @router.message(Command("qdiamond_admin"))
 async def qdiamond_admin_command(message: Message) -> None:
-    if message.from_user is None or not is_owner(message.from_user.id):
+    if message.from_user is None:
+        return
+    if not is_owner(message.from_user.id):
+        await message.answer(
+            "این دستور فقط برای مالک تنظیم‌شده ربات است. "
+            "شناسه عددی مالک را در متغیر QBUTTON_OWNER_ID فایل .env ثبت و ربات را Restart کن."
+            if _language(message.from_user.id) == "fa"
+            else (
+                "This command is restricted to the configured bot owner. "
+                "Set the owner's numeric ID in QBUTTON_OWNER_ID in .env and restart the bot."
+            )
+        )
         return
 
     await _send_admin_panel(message)

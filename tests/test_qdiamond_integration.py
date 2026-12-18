@@ -140,3 +140,27 @@ def test_active_tier_gets_extended_inactivity_retention(monkeypatch):
     service.tiers = Tiers()
 
     assert service.candidates(now=now) == ()
+
+
+
+def test_qdiamond_store_uses_in_message_creator_button():
+    from aiogram.types import InputRichBlockButtons, InputRichMessage
+
+    from bot.handlers.qdiamond_store import build_qdiamond_store_message
+    from bot.services.qdiamond_tiers import DEFAULT_PLANS
+
+    rendered = build_qdiamond_store_message(
+        "fa",
+        owner_access=True,
+        subscription=None,
+        plans=DEFAULT_PLANS["plans"],
+    )
+
+    assert isinstance(rendered, InputRichMessage)
+    assert rendered.is_rtl is True
+    button_blocks = [
+        block for block in rendered.blocks if isinstance(block, InputRichBlockButtons)
+    ]
+    assert len(button_blocks) == 1
+    assert button_blocks[0].buttons[0].text == "📢 کانال سازنده"
+    assert button_blocks[0].buttons[0].url == "https://t.me/QeYsAr_Dev"

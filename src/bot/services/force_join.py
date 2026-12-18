@@ -18,8 +18,6 @@ from bot.services.rich_message_service import build_plain_rich_message
 
 REQUIRED_CHANNELS: tuple[tuple[str, str], ...] = (
     ("@QeYsAr_Dev", "https://t.me/QeYsAr_Dev"),
-    ("@CH_QBUTTON", "https://t.me/CH_QBUTTON"),
-    ("@CH_QBUTTON_News", "https://t.me/CH_QBUTTON_News"),
 )
 CHECK_CALLBACK = "force_join:check"
 MEMBERSHIP_CACHE_TTL_SECONDS = 600.0
