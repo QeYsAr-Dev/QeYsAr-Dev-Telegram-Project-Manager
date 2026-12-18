@@ -2,11 +2,11 @@
 
 import socket
 
-from aiohttp import ClientSession, TCPConnector
-from aiohttp.hdrs import USER_AGENT
-from aiohttp.http import SERVER_SOFTWARE
 from aiogram.__meta__ import __version__
 from aiogram.client.session.aiohttp import AiohttpSession
+from aiohttp import ClientSession
+from aiohttp.hdrs import USER_AGENT
+from aiohttp.http import SERVER_SOFTWARE
 
 
 class RelayAiohttpSession(AiohttpSession):

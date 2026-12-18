@@ -4,11 +4,11 @@ from aiogram import Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
+from bot.services.channel_ownership import ChannelAccessDenied, ChannelAccessService
 from bot.services.post_service import (
     TelegramAccessError,
     TelegramService,
 )
-from bot.services.channel_ownership import ChannelAccessDenied, ChannelAccessService
 from bot.services.registry_service import ProjectRegistry
 from bot.services.telegram_service import (
     TelegramPostReferenceError,

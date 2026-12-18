@@ -1,7 +1,6 @@
 ﻿from __future__ import annotations
 
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message
 
 from bot.states import BotState
 

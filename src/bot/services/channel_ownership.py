@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import os
-from contextlib import contextmanager
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Any, Iterator
+from typing import Any
 
 DEFAULT_CHANNEL_OWNERSHIP_FILE = Path("data/channel_ownership.json")
 _LOCKS: dict[str, RLock] = {}
@@ -243,10 +244,8 @@ class ChannelOwnershipStore:
                 if not isinstance(record, dict):
                     continue
                 if record.get("owner_user_id") == user_id:
-                    try:
+                    with suppress(TypeError, ValueError):
                         owned.append(int(record.get("chat_id", key)))
-                    except (TypeError, ValueError):
-                        pass
                     del payload["channels"][key]
                     changed = True
                     continue

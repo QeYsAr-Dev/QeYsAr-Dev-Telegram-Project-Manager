@@ -1,6 +1,4 @@
-from bot.main import build_dispatcher
 from bot.database import PersistentFileStorage
-
 from bot.handlers import (
     button_builder,
     channel_management,
@@ -8,6 +6,7 @@ from bot.handlers import (
     project_management,
     q_reactions,
 )
+from bot.main import build_dispatcher
 
 
 def test_build_dispatcher_registers_q_buttons_routers(tmp_path) -> None:

@@ -6,10 +6,8 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import InlineKeyboardMarkup, Message
 
-from bot.validators.telegram_validator import (
-    TelegramPostReferenceError,
-    parse_telegram_post_url as parse_validator_url,
-)
+from bot.validators.telegram_validator import TelegramPostReferenceError
+from bot.validators.telegram_validator import parse_telegram_post_url as parse_validator_url
 
 
 @dataclass(frozen=True, slots=True)

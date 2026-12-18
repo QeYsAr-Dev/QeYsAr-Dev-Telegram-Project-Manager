@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Any, Iterator
+from typing import Any
 
 DEFAULT_ACTIVITY_FILE = Path("data/user_activity.json")
 _LOCKS: dict[str, RLock] = {}

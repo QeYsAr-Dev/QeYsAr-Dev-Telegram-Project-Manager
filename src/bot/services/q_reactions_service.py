@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Any, Iterator
+from typing import Any
 
 DEFAULT_Q_REACTIONS_FILE = Path("data/q_reactions.json")
 REACTION_OPTIONS: dict[str, str] = {
@@ -247,6 +248,7 @@ def build_project_keyboard(
 ) -> Any:
     """Combine existing URL buttons with the configured reaction row."""
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
     from bot.services.button_builder_service import build_button_keyboard
 
     buttons = project.get("buttons", [])

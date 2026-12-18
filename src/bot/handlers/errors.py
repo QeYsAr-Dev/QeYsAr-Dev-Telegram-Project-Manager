@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from datetime import UTC, datetime
 
 from aiogram import Router
@@ -8,6 +9,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from bot.models import Project
+from bot.services.channel_ownership import ChannelOwnershipStore
 from bot.services.keyboard_service import (
     build_project_keyboard,
 )
@@ -19,7 +21,6 @@ from bot.services.registry_service import (
     ProjectNotFoundError,
     ProjectRegistry,
 )
-from bot.services.channel_ownership import ChannelOwnershipStore
 from bot.states import BotState, ProjectFlowStates
 
 router = Router()
@@ -203,12 +204,10 @@ async def _confirm_project(
         status=BotState.COMPLETED.value
     )
 
-    try:
+    with contextlib.suppress(TelegramBadRequest):
         await _safe_remove_confirmation_keyboard(
             message
         )
-    except TelegramBadRequest:
-        pass
 
     await message.answer(
         "🎉 <b>پروژه با موفقیت ثبت شد!</b>\n\n"

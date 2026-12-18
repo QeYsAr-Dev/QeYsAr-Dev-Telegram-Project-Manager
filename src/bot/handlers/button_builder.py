@@ -30,7 +30,6 @@ from bot.services.channel_ownership import (
 )
 from bot.services.language_service import LanguageService, get_text
 from bot.services.plan_service import get_max_buttons
-from bot.services.q_reactions_service import build_project_keyboard
 from bot.services.post_quota_service import (
     DailyPostLimitReached,
     PostQuotaError,
@@ -39,6 +38,7 @@ from bot.services.post_quota_service import (
     daily_limit_message,
     post_in_progress_message,
 )
+from bot.services.q_reactions_service import build_project_keyboard
 from bot.services.rich_message_service import build_rich_message
 from bot.services.telegram_service import (
     TelegramPostReferenceError,

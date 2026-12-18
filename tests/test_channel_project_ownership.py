@@ -1,6 +1,6 @@
+from bot.models import Project
 from bot.services.button_project_service import ButtonProjectStore
 from bot.services.channel_ownership import ChannelOwnershipStore
-from bot.models import Project
 from bot.services.registry_service import ProjectRegistry
 
 

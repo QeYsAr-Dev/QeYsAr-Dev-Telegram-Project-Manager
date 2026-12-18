@@ -1,5 +1,4 @@
-﻿import os
-
+﻿
 from bot.config import get_settings
 
 

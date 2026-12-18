@@ -8,10 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import aiohttp
-from aiohttp import TCPConnector
 from aiogram import Bot, Dispatcher
 from aiogram.types import Update
-
+from aiohttp import TCPConnector
 
 ALLOWED_UPDATES = (
     "message",
@@ -198,8 +197,8 @@ class WorkerPoller:
                             break
 
                 except (
+                    TimeoutError,
                     aiohttp.ClientError,
-                    asyncio.TimeoutError,
                     RuntimeError,
                     ValueError,
                     OSError,

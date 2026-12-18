@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Awaitable, Callable
+import contextlib
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from aiogram.types import CallbackQuery, Message
 
@@ -98,10 +100,8 @@ class ProjectChannelAccessMiddleware:
     @staticmethod
     async def _deny(event: Any, state: Any, reason: str) -> None:
         if state is not None:
-            try:
+            with contextlib.suppress(Exception):
                 await state.clear()
-            except Exception:
-                pass
         if isinstance(event, CallbackQuery):
             await event.answer(reason[:190], show_alert=True)
         elif isinstance(event, Message):
