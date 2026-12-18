@@ -47,3 +47,8 @@ def get_max_buttons(user_id: int) -> int:
     if get_user_plan(user_id) == PREMIUM_PLAN:
         return MAX_PREMIUM_BUTTONS
     return MAX_FREE_BUTTONS
+
+
+def is_qdiamond_active(user_id: int) -> bool:
+    """Return only the dedicated Q Diamond entitlement, not general VIP status."""
+    return PostQuotaService().is_qdiamond_active(user_id)

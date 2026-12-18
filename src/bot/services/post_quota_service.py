@@ -97,6 +97,7 @@ class PostQuotaService:
             "version": 1,
             "users": {},
             "processed_payments": {},
+            "processed_qdiamond_payments": {},
         }
 
     @contextmanager
@@ -157,6 +158,13 @@ class PostQuotaService:
         ):
             raise PostQuotaStorageError("Invalid quota storage format.")
 
+        # Backward-compatible schema extension; existing quota/VIP records remain intact.
+        payload.setdefault("processed_qdiamond_payments", {})
+        if not isinstance(payload["processed_qdiamond_payments"], dict):
+            raise PostQuotaStorageError("Invalid Q Diamond payment records.")
+        for record in payload["users"].values():
+            if isinstance(record, dict):
+                record.setdefault("qdiamond_expires_at", None)
         return payload
 
     def _write(self, payload: dict[str, Any]) -> None:
@@ -202,6 +210,7 @@ class PostQuotaService:
             str(user_id),
             {
                 "vip_expires_at": None,
+                "qdiamond_expires_at": None,
                 "daily": {},
             },
         )
@@ -210,6 +219,7 @@ class PostQuotaService:
             raise PostQuotaStorageError("Invalid user record.")
 
         user.setdefault("vip_expires_at", None)
+        user.setdefault("qdiamond_expires_at", None)
         user.setdefault("daily", {})
 
         if not isinstance(user["daily"], dict):
@@ -350,6 +360,90 @@ class PostQuotaService:
             self._write(payload)
             return new_expiry
 
+    def get_qdiamond_expiry(self, user_id: int) -> datetime | None:
+        self._validate_user(user_id)
+        if not self.path.exists():
+            return None
+        with self._locked():
+            payload = self._read()
+            user = payload["users"].get(str(user_id))
+            if user is None:
+                return None
+            if not isinstance(user, dict):
+                raise PostQuotaStorageError("Invalid user record.")
+            return self._expiry(user.get("qdiamond_expires_at"))
+
+    def is_qdiamond_active(
+        self,
+        user_id: int,
+        *,
+        now: datetime | None = None,
+    ) -> bool:
+        current = self._now(now)
+        expiry = self.get_qdiamond_expiry(user_id)
+        return expiry is not None and expiry > current
+
+    def activate_qdiamond(
+        self,
+        user_id: int,
+        payment_reference: str,
+        *,
+        now: datetime | None = None,
+    ) -> datetime:
+        """Grant a separate 30-day Q Diamond entitlement after trusted verification."""
+        self._validate_user(user_id)
+        current = self._now(now)
+        if (
+            not isinstance(payment_reference, str)
+            or not payment_reference.strip()
+            or len(payment_reference.strip()) > 200
+        ):
+            raise ValueError("Invalid payment reference.")
+        reference_hash = hashlib.sha256(payment_reference.strip().encode("utf-8")).hexdigest()
+        with self._locked():
+            payload = self._read()
+            payments = payload["processed_qdiamond_payments"]
+            previous = payments.get(reference_hash)
+            if previous is not None:
+                if not isinstance(previous, dict):
+                    raise PostQuotaStorageError("Invalid processed Q Diamond payment record.")
+                if previous.get("user_id") != user_id:
+                    raise DuplicatePaymentReference("Payment reference belongs to another user.")
+                expiry = self._expiry(previous.get("expires_at"))
+                if expiry is None:
+                    raise PostQuotaStorageError("Processed Q Diamond payment has no expiry.")
+                return expiry
+            user = self._user(payload, user_id)
+            old_expiry = self._expiry(user.get("qdiamond_expires_at"))
+            base = old_expiry if old_expiry is not None and old_expiry > current else current
+            new_expiry = base + timedelta(days=VIP_DURATION_DAYS)
+            user["qdiamond_expires_at"] = new_expiry.isoformat()
+            payments[reference_hash] = {
+                "user_id": user_id,
+                "expires_at": new_expiry.isoformat(),
+            }
+            self._write(payload)
+            return new_expiry
+
+    def delete_user_data(self, user_id: int) -> bool:
+        """Delete personal entitlements and redact user IDs from payment tombstones."""
+        self._validate_user(user_id)
+        with self._locked():
+            payload = self._read()
+            changed = payload["users"].pop(str(user_id), None) is not None
+            for collection_name in ("processed_payments", "processed_qdiamond_payments"):
+                records = payload.get(collection_name, {})
+                if not isinstance(records, dict):
+                    raise PostQuotaStorageError("Invalid processed payment records.")
+                for reference_hash, record in list(records.items()):
+                    if isinstance(record, dict) and record.get("user_id") == user_id:
+                        # Keep only the opaque hash to reject a replay; erase personal metadata.
+                        records[reference_hash] = {"redacted": True}
+                        changed = True
+            if changed:
+                self._write(payload)
+            return changed
+
     def get_daily_status(
         self,
         user_id: int,
@@ -367,6 +461,7 @@ class PostQuotaService:
             if user is None:
                 user = {
                     "vip_expires_at": None,
+                    "qdiamond_expires_at": None,
                     "daily": {},
                 }
 
@@ -374,7 +469,10 @@ class PostQuotaService:
                 raise PostQuotaStorageError("Invalid user record.")
 
             expiry = self._expiry(user.get("vip_expires_at"))
-            active_vip = expiry is not None and expiry > current
+            qdiamond_expiry = self._expiry(user.get("qdiamond_expires_at"))
+            active_vip = (expiry is not None and expiry > current) or (
+                qdiamond_expiry is not None and qdiamond_expiry > current
+            )
 
             if not isinstance(user.get("daily", {}), dict):
                 raise PostQuotaStorageError("Invalid daily records.")
@@ -426,16 +524,18 @@ class PostQuotaService:
             payload = self._read()
             user = self._user(payload, user_id)
 
-            if self._expiry(user.get("vip_expires_at")) is not None:
-                expiry = self._expiry(user.get("vip_expires_at"))
-                if expiry is not None and expiry > current:
-                    return PostQuotaReservation(
-                        user_id,
-                        date_key,
-                        key,
-                        None,
-                        bypassed=True,
-                    )
+            vip_expiry = self._expiry(user.get("vip_expires_at"))
+            qdiamond_expiry = self._expiry(user.get("qdiamond_expires_at"))
+            if (vip_expiry is not None and vip_expiry > current) or (
+                qdiamond_expiry is not None and qdiamond_expiry > current
+            ):
+                return PostQuotaReservation(
+                    user_id,
+                    date_key,
+                    key,
+                    None,
+                    bypassed=True,
+                )
 
             record = self._record(user, date_key)
             changed = self._cleanup(record, current)

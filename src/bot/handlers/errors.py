@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from datetime import UTC, datetime
 
@@ -19,6 +19,7 @@ from bot.services.registry_service import (
     ProjectNotFoundError,
     ProjectRegistry,
 )
+from bot.services.channel_ownership import ChannelOwnershipStore
 from bot.states import BotState, ProjectFlowStates
 
 router = Router()
@@ -109,6 +110,15 @@ async def _confirm_project(
             data["chat_id"],
         )
 
+        channel_record = ChannelOwnershipStore().get(chat_id)
+        verified_owner_id = (
+            channel_record.get("owner_user_id")
+            if isinstance(channel_record, dict)
+            else data.get("channel_owner_user_id")
+        )
+        if not isinstance(verified_owner_id, int):
+            raise ValueError("Verified channel owner is unavailable.")
+
         project = Project(
             name=data["project_name"],
             post_url=data["post_url"],
@@ -116,6 +126,7 @@ async def _confirm_project(
             readme_url=data["readme_url"],
             chat_id=chat_id,
             message_id=data["message_id"],
+            owner_user_id=verified_owner_id,
             created_at=None,
             updated_at=datetime.now(UTC).isoformat(),
         )

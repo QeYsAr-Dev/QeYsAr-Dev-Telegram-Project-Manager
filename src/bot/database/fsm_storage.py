@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import asyncio
 import json
@@ -150,6 +150,28 @@ class PersistentFileStorage(BaseStorage):
                 return {}
 
             return dict(data)
+
+    async def delete_user(self, user_id: int) -> bool:
+        """Delete FSM entries whose StorageKey belongs to this Telegram user only."""
+        if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+            raise ValueError("Invalid Telegram user ID.")
+
+        target_user_id = str(user_id)
+        async with self._lock:
+            storage = self._read_sync()
+            removed = False
+            for storage_key in list(storage):
+                if not isinstance(storage_key, str):
+                    continue
+                # _key() serializes StorageKey as bot_id:chat_id:user_id:...
+                parts = storage_key.split(":", 5)
+                if len(parts) >= 3 and parts[2] == target_user_id:
+                    del storage[storage_key]
+                    removed = True
+            if removed:
+                self._write_sync(storage)
+            return removed
+
 
     async def close(self) -> None:
         return None

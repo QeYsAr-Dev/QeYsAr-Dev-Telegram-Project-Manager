@@ -23,8 +23,14 @@ from bot.services.button_builder_service import (
 from bot.services.button_project_service import (
     ButtonProjectStore,
 )
+from bot.services.channel_ownership import (
+    ChannelAccessDenied,
+    ChannelAccessService,
+    ChannelOwnershipStore,
+)
 from bot.services.language_service import LanguageService, get_text
 from bot.services.plan_service import get_max_buttons
+from bot.services.q_reactions_service import build_project_keyboard
 from bot.services.post_quota_service import (
     DailyPostLimitReached,
     PostQuotaError,
@@ -558,11 +564,22 @@ async def receive_post(
         if not can_edit:
             raise PermissionError("Bot cannot edit channel posts.")
 
+        # First registration is allowed only for the Telegram channel creator.
+        # Later operations require either the registered owner or an approved
+        # manager who is still an administrator with can_edit_messages.
+        await ChannelAccessService().verify_and_authorize(
+            bot,
+            int(chat.id),
+            message.from_user.id,
+        )
+
         existing = ButtonProjectStore().get_by_telegram_post(
             chat_id=chat.id,
             message_id=post.message_id,
         )
-        if existing and existing.get("owner_id") != message.from_user.id:
+        if existing and not ChannelOwnershipStore().is_authorized(
+            int(chat.id), message.from_user.id
+        ):
             await answer_builder_prompt(message, get_text(language, "post_access_denied"), language)
             return
 
@@ -585,6 +602,13 @@ async def receive_post(
                 )
                 return
 
+    except ChannelAccessDenied as exc:
+        await answer_builder_prompt(
+            message,
+            f"⛔ دسترسی این کانال تأیید نشد.\n\n{str(exc)}",
+            language,
+        )
+        return
     except (TelegramPostReferenceError, ValueError):
         await answer_builder_prompt(message, get_text(language, "invalid_post"), language)
         return
@@ -863,7 +887,7 @@ async def confirm_builder(
         ):
             raise ValueError("Invalid button configuration or plan limit.")
 
-        markup = build_button_keyboard(
+        build_button_keyboard(
             buttons,
             layout,
             max_buttons=max_buttons,
@@ -874,8 +898,8 @@ async def confirm_builder(
             message_id=message_id,
         )
 
-        if previous is not None and previous.get("owner_id") != owner_id:
-            raise PermissionError("This post belongs to another user.")
+        if previous is not None and not store.can_manage_project(previous, owner_id):
+            raise PermissionError("This post belongs to another channel owner or approved manager.")
 
         if previous is None:
             reservation = quota.reserve_post(
@@ -892,6 +916,7 @@ async def confirm_builder(
             layout=layout,
             max_buttons=max_buttons,
         )
+        markup = build_project_keyboard(saved)
 
         result = await bot.edit_message_reply_markup(
             chat_id=chat_id,
@@ -926,15 +951,7 @@ async def confirm_builder(
                 previous_layout = previous.get("layout")
                 if not isinstance(previous_buttons, list) or not isinstance(previous_layout, str):
                     raise ValueError("Stored project keyboard data is invalid.")
-                old_markup = (
-                    build_button_keyboard(
-                        previous_buttons,
-                        previous_layout,
-                        max_buttons=10,
-                    )
-                    if previous_buttons
-                    else None
-                )
+                old_markup = build_project_keyboard(previous)
                 await bot.edit_message_reply_markup(
                     chat_id=chat_id,
                     message_id=message_id,

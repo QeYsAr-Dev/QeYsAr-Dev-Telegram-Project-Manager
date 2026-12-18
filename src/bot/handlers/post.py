@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from aiogram import Router
 from aiogram.fsm.context import FSMContext
@@ -8,6 +8,7 @@ from bot.services.post_service import (
     TelegramAccessError,
     TelegramService,
 )
+from bot.services.channel_ownership import ChannelAccessDenied, ChannelAccessService
 from bot.services.registry_service import ProjectRegistry
 from bot.services.telegram_service import (
     TelegramPostReferenceError,
@@ -67,10 +68,28 @@ async def post_handler(
         )
         return
 
+    if getattr(chat.type, "value", chat.type) != "channel":
+        await message.answer("🚫 این لینک به یک پست کانال تعلق ندارد.")
+        return
+
+    try:
+        channel_record = await ChannelAccessService().verify_and_authorize(
+            bot,
+            int(chat.id),
+            message.from_user.id,
+        )
+    except ChannelAccessDenied as exc:
+        await message.answer(
+            f"🚫 <b>دسترسی کانال تأیید نشد.</b>\n\n{str(exc)}",
+            parse_mode="HTML",
+        )
+        return
+
     await state.update_data(
         post_url=value,
         chat_id=chat.id,
         message_id=post.message_id,
+        channel_owner_user_id=channel_record["owner_user_id"],
     )
 
     if existing:

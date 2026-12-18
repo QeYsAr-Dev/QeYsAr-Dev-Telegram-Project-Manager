@@ -1,13 +1,18 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from aiogram import Dispatcher
 
 from bot.handlers import (
+    button_builder,
+    channel_management,
+    dashboard,
     errors,
     github,
     persistence,
     persistent_data,
     post,
+    project_management,
+    q_reactions,
     readme,
     start,
 )
@@ -16,7 +21,15 @@ from bot.handlers import (
 def register_handlers(
     dispatcher: Dispatcher,
 ) -> None:
+    # Main Q BUTTON experience and its channel-scoped extensions.
     dispatcher.include_router(start.router)
+    dispatcher.include_router(dashboard.router)
+    dispatcher.include_router(button_builder.router)
+    dispatcher.include_router(project_management.router)
+    dispatcher.include_router(channel_management.router)
+    dispatcher.include_router(q_reactions.router)
+
+    # Keep the existing project-registration workflow available.
     dispatcher.include_router(post.router)
     dispatcher.include_router(github.router)
     dispatcher.include_router(readme.router)
@@ -28,17 +41,13 @@ def register_handlers(
 def register_persistence_handler(
     dispatcher: Dispatcher,
 ) -> None:
-    dispatcher.include_router(
-        persistence.router,
-    )
+    dispatcher.include_router(persistence.router)
 
 
 def register_persistent_data_router(
     dispatcher: Dispatcher,
 ) -> None:
-    dispatcher.include_router(
-        persistent_data.router,
-    )
+    dispatcher.include_router(persistent_data.router)
 
 
 __all__ = [

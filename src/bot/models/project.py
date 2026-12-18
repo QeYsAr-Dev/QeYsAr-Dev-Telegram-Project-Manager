@@ -1,4 +1,4 @@
-﻿from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Project(BaseModel):
@@ -10,5 +10,6 @@ class Project(BaseModel):
     readme_url: str = Field(min_length=1)
     chat_id: int | None = None
     message_id: int | None = None
+    owner_user_id: int | None = None
     created_at: str | None = None
     updated_at: str | None = None

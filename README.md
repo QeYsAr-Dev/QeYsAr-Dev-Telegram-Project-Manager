@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Python-3.13-blue?style=for-the-badge&logo=python" alt="Python">
   <img src="https://img.shields.io/badge/aiogram-3.x-purple?style=for-the-badge" alt="aiogram">
   <img src="https://img.shields.io/badge/Cloudflare-Worker-orange?style=for-the-badge&logo=cloudflare" alt="Cloudflare">
-  <img src="https://img.shields.io/badge/Tests-62%20Passed-success?style=for-the-badge&logo=pytest" alt="Tests">
+  <a href="https://github.com/QeYsAr-Dev/QeYsAr-Dev-Telegram-Project-Manager/actions/workflows/tests.yml"><img src="https://github.com/QeYsAr-Dev/QeYsAr-Dev-Telegram-Project-Manager/actions/workflows/tests.yml/badge.svg?branch=main" alt="Q Buttons Tests"></a>
 </p>
 
 <p>
@@ -367,11 +367,7 @@ Run the complete test suite:
 .\.venv\Scripts\python.exe -m pytest tests -q
 ```
 
-Current verified result:
-
-```text
-62 passed
-```
+The latest verified test result is published in GitHub Actions.
 
 ---
 
@@ -405,6 +401,12 @@ Current verified result:
 * 🛡️ Telegram, GitHub, and README inputs are validated.
 * ⚠️ Telegram Bot Tokens must never be committed publicly.
 * 🔐 Production deployments should use a dedicated secret-management solution.
+
+---
+
+## ☁️ Hostless Deployment
+
+See [Hostless deployment instructions](docs/HOSTLESS_DEPLOYMENT.md) for the Standalone Worker configuration and persistent storage requirements.
 
 ---
 

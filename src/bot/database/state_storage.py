@@ -1,15 +1,15 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 from pathlib import Path
-from threading import Lock
+from threading import RLock
 from typing import Any
 
 
 class StateStorage:
     def __init__(self, path: str | Path = "data/states.json") -> None:
         self.path = Path(path)
-        self._lock = Lock()
+        self._lock = RLock()
         self._ensure_storage()
 
     def _ensure_storage(self) -> None:
@@ -62,27 +62,47 @@ class StateStorage:
         user_key: str,
         data: dict[str, Any],
     ) -> None:
-        storage = self._read()
-        storage[user_key] = dict(data)
-        self._write(storage)
+        with self._lock:
+            storage = self._read()
+            storage[user_key] = dict(data)
+            self._write(storage)
 
     def update(
         self,
         user_key: str,
         data: dict[str, Any],
     ) -> None:
-        storage = self._read()
-        current = storage.get(user_key, {})
-        current.update(data)
-        storage[user_key] = current
-        self._write(storage)
-
-    def delete(self, user_key: str) -> None:
-        storage = self._read()
-
-        if user_key in storage:
-            del storage[user_key]
+        with self._lock:
+            storage = self._read()
+            current = storage.get(user_key, {})
+            current.update(data)
+            storage[user_key] = current
             self._write(storage)
 
+    def delete(self, user_key: str) -> None:
+        with self._lock:
+            storage = self._read()
+            if user_key in storage:
+                del storage[user_key]
+                self._write(storage)
+
     def clear(self) -> None:
-        self._write({})
+        with self._lock:
+            self._write({})
+
+    def delete_user(self, user_id: int) -> int:
+        """Delete only this user's private and chat-scoped state records."""
+        suffix = f":user:{user_id}"
+        exact = f"user:{user_id}"
+        with self._lock:
+            storage = self._read()
+            keys = [
+                key for key in storage
+                if key == exact or key.endswith(suffix)
+            ]
+            if keys:
+                for key in keys:
+                    storage.pop(key, None)
+                self._write(storage)
+            return len(keys)
+

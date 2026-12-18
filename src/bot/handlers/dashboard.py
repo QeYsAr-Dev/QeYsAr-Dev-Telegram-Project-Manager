@@ -55,8 +55,11 @@ DASHBOARD_TEXT = {
             "\n\nپلن رایگان: روزانه ۳ پست جدید و حداکثر ۵ دکمه برای هر پست. "
             "پلن VIP سی‌روزه: ثبت نامحدود پست و حداکثر ۱۰ دکمه برای هر پست. "
             "ویرایش پروژه‌های قبلی سهمیه روزانه را مصرف نمی‌کند. فعال‌سازی VIP از مسیر Q MEMBER "
-            "در این نسخه هنوز متصل نشده است.\n\nنکته: ربات باید در کانال ادمین و دارای "
-            "مجوز ویرایش پیام‌ها باشد."
+            "در این نسخه هنوز متصل نشده است.\n\n"
+            "امنیت کانال: فقط Creator تلگرام می‌تواند کانال را ثبت کند. "
+            "Creator می‌تواند ادمین‌های دارای مجوز ویرایش پیام را "
+            "با دستور /channels تأیید کند."
+            "\n\nنکته: ربات باید در کانال ادمین و دارای مجوز ویرایش پیام‌ها باشد."
         ),
         "creator": "📢 کانال سازنده\n\nبرای ورود، دکمه کانال سازنده را انتخاب کن.",
         "closed": "پنل Q BUTTON بسته شد. برای باز کردن دوباره، دکمه زیر را بزن.",
@@ -95,6 +98,9 @@ DASHBOARD_TEXT = {
             "30-day VIP: unlimited new posts and up to 10 buttons per post. "
             "Editing existing projects does not consume the daily quota. VIP activation through "
             "Q MEMBER is not connected in this version."
+            "\n\nChannel security: only the Telegram channel Creator can register a channel. "
+            "The Creator can approve channel administrators with "
+            "edit-message permission using /channels."
             "\n\nNote: The bot must be an administrator with permission to edit channel messages."
         ),
         "creator": "📢 Creator Channel\n\nUse the button below to open the creator channel.",

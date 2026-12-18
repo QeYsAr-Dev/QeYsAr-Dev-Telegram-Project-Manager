@@ -1,4 +1,4 @@
-﻿from enum import StrEnum
+from enum import StrEnum
 
 from aiogram.fsm.state import State, StatesGroup
 
@@ -21,4 +21,33 @@ class ProjectFlowStates(StatesGroup):
     waiting_for_confirmation = State()
 
 
-__all__ = ["BotState", "ProjectFlowStates"]
+class ButtonBuilderStates(StatesGroup):
+    choosing_button_style = State()
+    choosing_count = State()
+    choosing_layout = State()
+    waiting_for_button_title = State()
+    waiting_for_button_url = State()
+    waiting_for_confirmation = State()
+    waiting_for_post = State()
+
+
+class ButtonManagementStates(StatesGroup):
+    choosing_add_style = State()
+    waiting_for_add_title = State()
+    waiting_for_add_url = State()
+    waiting_for_delete_confirmation = State()
+    waiting_for_edit_title = State()
+    waiting_for_edit_url = State()
+
+
+class ChannelManagementStates(StatesGroup):
+    waiting_for_manager_id = State()
+
+
+__all__ = [
+    "BotState",
+    "ProjectFlowStates",
+    "ButtonBuilderStates",
+    "ButtonManagementStates",
+    "ChannelManagementStates",
+]

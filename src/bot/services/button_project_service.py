@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import json
 from datetime import UTC, datetime
+from functools import wraps
 from pathlib import Path
 from threading import RLock
 from typing import Any, cast
@@ -15,8 +16,17 @@ from bot.services.button_builder_service import (
     build_button_keyboard,
     is_valid_button_url,
 )
+from bot.services.channel_ownership import ChannelOwnershipStore
 
 DEFAULT_BUTTON_PROJECTS_FILE = Path("data/button_projects.json")
+
+
+def _synchronized(method: Any) -> Any:
+    @wraps(method)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
 
 
 class ButtonProjectError(RuntimeError):
@@ -44,6 +54,8 @@ class ButtonProjectStore:
     ) -> None:
         self.path = Path(path)
         self._lock = RLock()
+        # Keep test/custom stores isolated while sharing the runtime data directory.
+        self.channel_store = ChannelOwnershipStore(self.path.parent / "channel_ownership.json")
         self._ensure_storage()
 
     def _ensure_storage(self) -> None:
@@ -103,6 +115,56 @@ class ButtonProjectStore:
                 max_buttons=MAX_PREMIUM_BUTTONS,
             )
 
+
+    def _is_authorized(self, project: dict[str, Any], user_id: int) -> bool:
+        """Use channel grants when registered; keep legacy records owner-only."""
+        chat_id = project.get("chat_id")
+        try:
+            record = self.channel_store.get(chat_id) if isinstance(chat_id, (int, str)) else None
+            if record is not None:
+                return self.channel_store.is_authorized(chat_id, user_id)
+        except Exception:
+            return False
+        return project.get("owner_id") == user_id
+
+    def can_manage_project(self, project: dict[str, Any], user_id: int) -> bool:
+        return self._is_authorized(project, user_id)
+
+    def find_by_id(self, project_id: str) -> dict[str, Any] | None:
+        for project in self._read()["projects"]:
+            if project.get("id") == project_id:
+                return self._copy(project)
+        return None
+
+    @_synchronized
+    def delete_user_projects(
+        self,
+        user_id: int,
+        *,
+        owned_chat_ids: set[int] | None = None,
+    ) -> list[str]:
+        """Delete personal projects and all projects in channels owned by this user."""
+        owned_chat_ids = owned_chat_ids or set()
+        payload = self._read()
+        kept: list[dict[str, Any]] = []
+        removed: list[str] = []
+        for project in payload["projects"]:
+            should_remove = (
+                project.get("owner_id") == user_id
+                or project.get("chat_id") in owned_chat_ids
+            )
+            if should_remove:
+                project_id = project.get("id")
+                if isinstance(project_id, str):
+                    removed.append(project_id)
+            else:
+                kept.append(project)
+        if removed:
+            payload["projects"] = kept
+            self._write(payload)
+        return removed
+
+    @_synchronized
     def save_project(
         self,
         *,
@@ -126,12 +188,24 @@ class ButtonProjectStore:
         projects = payload["projects"]
         now = datetime.now(UTC).isoformat()
         existing_index: int | None = None
+        channel_record = self.channel_store.get(chat_id)
+        canonical_owner_id = owner_id
+        if channel_record is not None:
+            if not self.channel_store.is_authorized(chat_id, owner_id):
+                raise ButtonProjectOwnershipError(
+                    "The user is not an approved manager of this Telegram channel."
+                )
+            stored_owner = channel_record.get("owner_user_id")
+            if not isinstance(stored_owner, int) or stored_owner <= 0:
+                raise ButtonProjectError("The registered channel owner is invalid.")
+            canonical_owner_id = stored_owner
 
         for index, project in enumerate(projects):
             if project.get("chat_id") == chat_id and project.get("message_id") == message_id:
-                if project.get("owner_id") != owner_id:
+                if not self._is_authorized(project, owner_id):
                     raise ButtonProjectOwnershipError(
-                        "This Telegram post is already managed by another user."
+                        "This Telegram post is managed by another channel owner "
+                    "or approved manager."
                     )
                 existing_index = index
                 break
@@ -139,7 +213,7 @@ class ButtonProjectStore:
         previous = projects[existing_index] if existing_index is not None else None
         saved = {
             "id": previous.get("id") if previous else uuid4().hex,
-            "owner_id": owner_id,
+            "owner_id": canonical_owner_id,
             "post_url": post_url.strip(),
             "chat_id": chat_id,
             "message_id": message_id,
@@ -161,7 +235,7 @@ class ButtonProjectStore:
         projects = [
             self._copy(project)
             for project in self._read()["projects"]
-            if project.get("owner_id") == owner_id
+            if self._is_authorized(project, owner_id)
         ]
         return sorted(
             projects,
@@ -175,7 +249,7 @@ class ButtonProjectStore:
         owner_id: int,
     ) -> dict[str, Any]:
         for project in self._read()["projects"]:
-            if project.get("id") == project_id and project.get("owner_id") == owner_id:
+            if project.get("id") == project_id and self._is_authorized(project, owner_id):
                 return self._copy(project)
         raise ButtonProjectNotFoundError("Project not found.")
 
@@ -189,6 +263,7 @@ class ButtonProjectStore:
                 return self._copy(project)
         return None
 
+    @_synchronized
     def update_button(
         self,
         *,
@@ -199,7 +274,7 @@ class ButtonProjectStore:
     ) -> dict[str, Any]:
         payload = self._read()
         for project in payload["projects"]:
-            if project.get("id") == project_id and project.get("owner_id") == owner_id:
+            if project.get("id") == project_id and self._is_authorized(project, owner_id):
                 buttons = project.get("buttons")
                 if not isinstance(buttons, list) or not 0 <= button_index < len(buttons):
                     raise ButtonProjectNotFoundError("Button not found.")
@@ -228,6 +303,7 @@ class ButtonProjectStore:
 
         raise ButtonProjectNotFoundError("Project not found.")
 
+    @_synchronized
     def delete_button(
         self,
         *,
@@ -237,7 +313,7 @@ class ButtonProjectStore:
     ) -> dict[str, Any]:
         payload = self._read()
         for project in payload["projects"]:
-            if project.get("id") == project_id and project.get("owner_id") == owner_id:
+            if project.get("id") == project_id and self._is_authorized(project, owner_id):
                 buttons = project.get("buttons")
                 if not isinstance(buttons, list) or not 0 <= button_index < len(buttons):
                     raise ButtonProjectNotFoundError("Button not found.")
@@ -250,6 +326,7 @@ class ButtonProjectStore:
 
         raise ButtonProjectNotFoundError("Project not found.")
 
+    @_synchronized
     def restore_snapshot(
         self,
         *,
@@ -264,7 +341,7 @@ class ButtonProjectStore:
             (
                 position
                 for position, project in enumerate(projects)
-                if project.get("id") == project_id and project.get("owner_id") == owner_id
+                if project.get("id") == project_id and self._is_authorized(project, owner_id)
             ),
             None,
         )
@@ -279,6 +356,7 @@ class ButtonProjectStore:
 
         self._write(payload)
 
+    @_synchronized
     def add_button(
         self,
         *,
@@ -300,7 +378,7 @@ class ButtonProjectStore:
         payload = self._read()
 
         for project in payload["projects"]:
-            if project.get("id") != project_id or project.get("owner_id") != owner_id:
+            if project.get("id") != project_id or not self._is_authorized(project, owner_id):
                 continue
 
             buttons = project.get("buttons")
@@ -324,6 +402,7 @@ class ButtonProjectStore:
 
         raise ButtonProjectNotFoundError("Project not found.")
 
+    @_synchronized
     def update_layout(
         self,
         *,
@@ -337,7 +416,7 @@ class ButtonProjectStore:
         payload = self._read()
 
         for project in payload["projects"]:
-            if project.get("id") != project_id or project.get("owner_id") != owner_id:
+            if project.get("id") != project_id or not self._is_authorized(project, owner_id):
                 continue
 
             buttons = project.get("buttons")

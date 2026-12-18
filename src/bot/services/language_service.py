@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 SUPPORTED_LANGUAGES = {"fa": "فارسی", "en-US": "English (United States)"}
@@ -330,6 +331,7 @@ MESSAGES: dict[str, dict[str, str]] = {
 class LanguageService:
     def __init__(self, file_path: Path | str = LANGUAGE_FILE) -> None:
         self.file_path = Path(file_path)
+        self._lock = RLock()
 
     def _read(self) -> dict[str, Any]:
         if not self.file_path.exists():
@@ -347,15 +349,25 @@ class LanguageService:
         temporary.replace(self.file_path)
 
     def get_language(self, user_id: int) -> str | None:
-        language = self._read().get(str(user_id))
-        return language if language in SUPPORTED_LANGUAGES else None
+        with self._lock:
+            language = self._read().get(str(user_id))
+            return language if language in SUPPORTED_LANGUAGES else None
 
     def set_language(self, user_id: int, language: str) -> None:
         if language not in SUPPORTED_LANGUAGES:
             raise ValueError("Unsupported language")
-        data = self._read()
-        data[str(user_id)] = language
-        self._write(data)
+        with self._lock:
+            data = self._read()
+            data[str(user_id)] = language
+            self._write(data)
+
+    def delete_user(self, user_id: int) -> bool:
+        with self._lock:
+            data = self._read()
+            removed = data.pop(str(user_id), None) is not None
+            if removed:
+                self._write(data)
+            return removed
 
 
 def get_text(language: str, key: str, **kwargs: object) -> str:

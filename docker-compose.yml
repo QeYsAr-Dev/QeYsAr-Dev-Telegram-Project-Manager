@@ -1,4 +1,4 @@
-﻿services:
+services:
   telegram-project-manager:
     build:
       context: .
@@ -7,3 +7,9 @@
     env_file:
       - .env
     restart: unless-stopped
+    init: true
+    volumes:
+      - qbuttons-data:/app/data
+
+volumes:
+  qbuttons-data:
