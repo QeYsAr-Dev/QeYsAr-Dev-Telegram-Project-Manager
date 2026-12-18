@@ -22,6 +22,7 @@ from bot.services.button_project_service import (
     ButtonProjectNotFoundError,
     ButtonProjectStore,
 )
+from bot.services.channel_ownership import ChannelAccessService
 from bot.services.language_service import LanguageService, get_text
 from bot.services.plan_service import get_max_buttons
 from bot.services.rich_message_service import build_rich_message
@@ -476,6 +477,42 @@ def _localize_project_number(value: int, language: str) -> str:
     return rendered
 
 
+async def _filter_live_authorized_projects(
+    bot: Any,
+    user_id: int,
+    projects: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Hide projects unless the user's current Telegram channel role is valid."""
+    if bot is None:
+        return []
+
+    service = ChannelAccessService()
+    channel_access: dict[int, bool] = {}
+    visible: list[dict[str, Any]] = []
+
+    for project in projects:
+        chat_id = project.get("chat_id")
+        if (
+            not isinstance(chat_id, int)
+            or isinstance(chat_id, bool)
+            or chat_id >= 0
+        ):
+            continue
+
+        if chat_id not in channel_access:
+            try:
+                await service.verify_and_authorize(bot, chat_id, user_id)
+            except Exception:
+                channel_access[chat_id] = False
+            else:
+                channel_access[chat_id] = True
+
+        if channel_access[chat_id]:
+            visible.append(project)
+
+    return visible
+
+
 async def show_projects(
     message: Message,
     owner_id: int,
@@ -483,7 +520,12 @@ async def show_projects(
     *,
     edit: bool = False,
 ) -> None:
-    projects = ButtonProjectStore().list_for_user(owner_id)
+    stored_projects = ButtonProjectStore().list_for_user(owner_id)
+    try:
+        bot = message.bot
+    except Exception:
+        bot = None
+    projects = await _filter_live_authorized_projects(bot, owner_id, stored_projects)
     rich_html = _project_list_rich_html(projects, language)
     if projects:
         markup = _project_list_keyboard(projects, language)

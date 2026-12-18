@@ -225,6 +225,11 @@ async def test_show_projects_sends_a_structured_page_for_saved_projects(monkeypa
 
     send_rich = AsyncMock()
     monkeypatch.setattr(project_management, "ButtonProjectStore", FakeStore)
+    monkeypatch.setattr(
+        project_management,
+        "_filter_live_authorized_projects",
+        AsyncMock(return_value=[project]),
+    )
     monkeypatch.setattr(Message, "answer_rich", send_rich)
     message = Message(
         message_id=401,
@@ -259,6 +264,11 @@ async def test_show_projects_sends_a_clear_empty_state(monkeypatch):
 
     send_rich = AsyncMock()
     monkeypatch.setattr(project_management, "ButtonProjectStore", EmptyStore)
+    monkeypatch.setattr(
+        project_management,
+        "_filter_live_authorized_projects",
+        AsyncMock(return_value=[]),
+    )
     monkeypatch.setattr(Message, "answer_rich", send_rich)
     message = Message(
         message_id=402,

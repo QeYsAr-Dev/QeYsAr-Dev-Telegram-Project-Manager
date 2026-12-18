@@ -170,7 +170,15 @@ class ChannelOwnershipStore:
             return json.loads(json.dumps(record))
 
     def add_manager(self, chat_id: int, owner_user_id: int, manager_user_id: int) -> None:
-        if manager_user_id <= 0 or manager_user_id == owner_user_id:
+        if (
+            isinstance(owner_user_id, bool)
+            or not isinstance(owner_user_id, int)
+            or owner_user_id <= 0
+            or isinstance(manager_user_id, bool)
+            or not isinstance(manager_user_id, int)
+            or manager_user_id <= 0
+            or manager_user_id == owner_user_id
+        ):
             raise ValueError("Invalid manager user ID.")
         with self._locked():
             payload = self._read()
@@ -186,6 +194,15 @@ class ChannelOwnershipStore:
             self._write(payload)
 
     def remove_manager(self, chat_id: int, owner_user_id: int, manager_user_id: int) -> None:
+        if (
+            isinstance(owner_user_id, bool)
+            or not isinstance(owner_user_id, int)
+            or owner_user_id <= 0
+            or isinstance(manager_user_id, bool)
+            or not isinstance(manager_user_id, int)
+            or manager_user_id <= 0
+        ):
+            raise ValueError("Invalid manager user ID.")
         with self._locked():
             payload = self._read()
             record = payload["channels"].get(self._key(chat_id))
@@ -369,13 +386,26 @@ class ChannelAccessService:
         owner_user_id: int,
         manager_user_id: int,
     ) -> None:
+        if (
+            isinstance(owner_user_id, bool)
+            or not isinstance(owner_user_id, int)
+            or owner_user_id <= 0
+            or isinstance(manager_user_id, bool)
+            or not isinstance(manager_user_id, int)
+            or manager_user_id <= 0
+            or manager_user_id == owner_user_id
+        ):
+            raise ChannelAccessDenied("The selected manager ID is invalid.")
         try:
             owner = await bot.get_chat_member(chat_id=chat_id, user_id=owner_user_id)
             candidate = await bot.get_chat_member(chat_id=chat_id, user_id=manager_user_id)
+            bot_info = await bot.get_me()
         except Exception as exc:
             raise ChannelAccessDenied(
                 "Telegram could not verify the owner or manager."
             ) from exc
+        if manager_user_id == getattr(bot_info, "id", None):
+            raise ChannelAccessDenied("The bot account cannot be added as a Q BUTTON manager.")
         if self._status(owner) != "creator":
             raise ChannelAccessDenied(
                 "Only the current Telegram channel creator can manage Q BUTTON access."

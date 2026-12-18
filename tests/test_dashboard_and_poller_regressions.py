@@ -182,24 +182,18 @@ def test_page_keyboard_uses_blue_dashboard_return_button():
     assert button.style == "primary"
 
 
-def test_project_history_uses_only_saved_creation_and_update_timestamps(monkeypatch):
+def test_project_history_uses_only_saved_creation_and_update_timestamps():
     from bot.handlers import dashboard
-    from bot.services import button_project_service
 
-    class FakeStore:
-        def list_for_user(self, owner_id):
-            assert owner_id == 77
-            return [
-                {
-                    "id": "p1",
-                    "buttons": [{"title": "A"}, {"title": "B"}],
-                    "created_at": "2026-12-01T10:00:00+00:00",
-                    "updated_at": "2026-12-02T11:00:00+00:00",
-                }
-            ]
-
-    monkeypatch.setattr(button_project_service, "ButtonProjectStore", FakeStore)
-    rendered = dashboard._project_history_text(77, "fa")
+    projects = [
+        {
+            "id": "p1",
+            "buttons": [{"title": "A"}, {"title": "B"}],
+            "created_at": "2026-12-01T10:00:00+00:00",
+            "updated_at": "2026-12-02T11:00:00+00:00",
+        }
+    ]
+    rendered = dashboard._project_history_text(projects, "fa")
 
     assert "پروژه ۱ · ۲ دکمه" in rendered
     assert "2026-12-01T10:00:00+00:00" in rendered
@@ -291,8 +285,13 @@ async def test_stats_history_callback_replaces_stats_page_with_history(monkeypat
     )
     monkeypatch.setattr(
         dashboard,
+        "_live_dashboard_projects",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        dashboard,
         "_project_history_text",
-        lambda _owner_id, _language: "<h2>تاریخچه پروژه‌ها</h2>",
+        lambda _projects, _language: "<h2>تاریخچه پروژه‌ها</h2>",
     )
     state = SimpleNamespace(clear=AsyncMock())
 

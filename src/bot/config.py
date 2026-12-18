@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import os
 from dataclasses import dataclass
@@ -16,6 +16,7 @@ class Settings:
     telegram_proxy: str | None
     telegram_relay_url: str | None = None
     telegram_relay_key: str | None = None
+    owner_id: int | None = None
 
 
 def get_settings() -> Settings:
@@ -25,6 +26,13 @@ def get_settings() -> Settings:
         "GITHUB_API_URL",
         "https://api.github.com",
     ).strip()
+
+    owner_raw = os.getenv("QBUTTON_OWNER_ID", "").strip()
+    owner_id: int | None = None
+    if owner_raw:
+        if not owner_raw.isascii() or not owner_raw.isdigit() or int(owner_raw) <= 0:
+            raise ValueError("QBUTTON_OWNER_ID must be a positive numeric Telegram user ID.")
+        owner_id = int(owner_raw)
 
     telegram_proxy = (
         os.getenv("TELEGRAM_PROXY", "").strip()
@@ -58,6 +66,7 @@ def get_settings() -> Settings:
         channel_id=channel_id,
         github_api_url=github_api_url,
         telegram_proxy=telegram_proxy,
+        owner_id=owner_id,
         telegram_relay_url=telegram_relay_url,
         telegram_relay_key=telegram_relay_key,
     )

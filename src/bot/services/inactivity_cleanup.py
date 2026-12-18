@@ -13,6 +13,7 @@ from bot.services.channel_ownership import ChannelOwnershipStore
 from bot.services.language_service import LanguageService
 from bot.services.post_quota_service import PostQuotaService
 from bot.services.q_reactions_service import QReactionStorage
+from bot.services.qdiamond_tiers import QDiamondTierService, is_owner
 
 FREE_INACTIVITY_DAYS = 7
 VIP_INACTIVITY_DAYS = 30
@@ -40,6 +41,7 @@ class InactivityCleanupService:
     def __init__(self, *, fsm_storage: PersistentFileStorage | None = None) -> None:
         self.activity = ActivityService()
         self.quota = PostQuotaService()
+        self.tiers = QDiamondTierService()
         self.projects = ButtonProjectStore()
         self.channels = ChannelOwnershipStore()
         self.reactions = QReactionStorage()
@@ -54,11 +56,16 @@ class InactivityCleanupService:
         current = current.astimezone(UTC)
         result: list[CleanupCandidate] = []
         for user_id, last_activity in self.activity.list_last_activity().items():
+            # The configured bot owner is never an inactivity-cleanup candidate.
+            if is_owner(user_id):
+                continue
             inactivity = current - last_activity
+            tier_active = self.tiers.get_subscription(user_id, now=current) is not None
             retention = (
                 VIP_INACTIVITY_DAYS
                 if self.quota.is_vip_active(user_id, now=current)
                 or self.quota.is_qdiamond_active(user_id, now=current)
+                or tier_active
                 else FREE_INACTIVITY_DAYS
             )
             if inactivity >= timedelta(days=retention):
@@ -80,6 +87,8 @@ class InactivityCleanupService:
             "channel_ownership.json",
             "q_reactions.json",
             "post_quota.json",
+            "qdiamond_plans.json",
+            "qdiamond_subscriptions.json",
             "user_languages.json",
             "states.json",
             "fsm.json",
@@ -122,6 +131,7 @@ class InactivityCleanupService:
             self.states.delete_user(user_id)
             await self.fsm.delete_user(user_id)
             self.quota.delete_user_data(user_id)
+            self.tiers.delete_subscription(user_id)
             from bot.services.registry_service import ProjectRegistry
 
             ProjectRegistry().delete_user_projects(

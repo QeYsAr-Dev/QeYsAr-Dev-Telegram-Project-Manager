@@ -324,11 +324,21 @@ def _stats_summary_html(project_count: int, button_count: int, language: str) ->
     )
 
 
-def _project_history_text(owner_id: int, language: str) -> str:
-    """Render truthful project history from persisted creation/update timestamps."""
+async def _live_dashboard_projects(message: Message, user_id: int) -> list[dict[str, Any]]:
+    """Return only projects whose owner/manager role is still valid in Telegram."""
+    from bot.handlers.project_management import _filter_live_authorized_projects
     from bot.services.button_project_service import ButtonProjectStore
 
-    projects = ButtonProjectStore().list_for_user(owner_id)
+    stored_projects = ButtonProjectStore().list_for_user(user_id)
+    try:
+        bot = message.bot
+    except Exception:
+        bot = None
+    return await _filter_live_authorized_projects(bot, user_id, stored_projects)
+
+
+def _project_history_text(projects: list[dict[str, Any]], language: str) -> str:
+    """Render truthful project history from live-authorized saved project records."""
     is_farsi = language == "fa"
 
     if is_farsi:
@@ -625,10 +635,8 @@ async def _handle_dashboard_action(
         return
 
     if action == "stats":
-        from bot.services.button_project_service import ButtonProjectStore
-
         owner_id = message.from_user.id if message.from_user else 0
-        projects = ButtonProjectStore().list_for_user(owner_id)
+        projects = await _live_dashboard_projects(message, owner_id)
         total_buttons = sum(len(project.get("buttons") or []) for project in projects)
         summary = _stats_summary_html(len(projects), total_buttons, language)
         await message.answer_rich(
@@ -639,8 +647,9 @@ async def _handle_dashboard_action(
 
     if action == "history":
         owner_id = message.from_user.id if message.from_user else 0
+        projects = await _live_dashboard_projects(message, owner_id)
         await message.answer_rich(
-            rich_message=build_rich_message(_project_history_text(owner_id, language), language),
+            rich_message=build_rich_message(_project_history_text(projects, language), language),
             reply_markup=page_keyboard(language),
         )
         return
@@ -767,9 +776,7 @@ async def dashboard_callback(
         return
 
     if action == "stats":
-        from bot.services.button_project_service import ButtonProjectStore
-
-        projects = ButtonProjectStore().list_for_user(callback.from_user.id)
+        projects = await _live_dashboard_projects(message, callback.from_user.id)
         total_buttons = sum(len(project.get("buttons") or []) for project in projects)
         summary = _stats_summary_html(len(projects), total_buttons, language)
         await message.edit_text(
@@ -781,7 +788,8 @@ async def dashboard_callback(
     if action == "history":
         await state.clear()
         try:
-            history_html = _project_history_text(callback.from_user.id, language)
+            projects = await _live_dashboard_projects(message, callback.from_user.id)
+            history_html = _project_history_text(projects, language)
             # Edit the active statistics message instead of sending a detached
             # reply; the user stays in one predictable dashboard navigation flow.
             await message.edit_text(

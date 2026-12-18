@@ -12,6 +12,8 @@ from threading import RLock
 from typing import Any
 from uuid import uuid4
 
+from bot.services.qdiamond_tiers import is_owner
+
 FREE_DAILY_POST_LIMIT = 3
 VIP_DURATION_DAYS = 30
 RESERVATION_TTL = timedelta(minutes=30)
@@ -296,7 +298,10 @@ class PostQuotaService:
         *,
         now: datetime | None = None,
     ) -> bool:
+        self._validate_user(user_id)
         current = self._now(now)
+        if is_owner(user_id):
+            return True
         expiry = self.get_vip_expiry(user_id)
         return expiry is not None and expiry > current
 
@@ -379,7 +384,10 @@ class PostQuotaService:
         *,
         now: datetime | None = None,
     ) -> bool:
+        self._validate_user(user_id)
         current = self._now(now)
+        if is_owner(user_id):
+            return True
         expiry = self.get_qdiamond_expiry(user_id)
         return expiry is not None and expiry > current
 
@@ -454,6 +462,17 @@ class PostQuotaService:
         current = self._now(now)
         date_key = current.date().isoformat()
 
+        if is_owner(user_id):
+            return {
+                "date": date_key,
+                "is_vip": True,
+                "used": 0,
+                "reserved": 0,
+                "limit": None,
+                "remaining": None,
+                "vip_expires_at": None,
+            }
+
         with self._locked():
             payload = self._read()
             user = payload["users"].get(str(user_id))
@@ -519,6 +538,15 @@ class PostQuotaService:
 
         key = post_key.strip()
         date_key = current.date().isoformat()
+
+        if is_owner(user_id):
+            return PostQuotaReservation(
+                user_id,
+                date_key,
+                key,
+                None,
+                bypassed=True,
+            )
 
         with self._locked():
             payload = self._read()
