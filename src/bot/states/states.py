@@ -41,12 +41,18 @@ class ButtonManagementStates(StatesGroup):
 
 
 class ChannelManagementStates(StatesGroup):
+    waiting_for_channel_reference = State()
     waiting_for_manager_id = State()
 
 
 class RichChannelPostStates(StatesGroup):
     waiting_for_html = State()
+    waiting_for_media = State()
     waiting_for_confirmation = State()
+
+
+class RichPublishedPostStates(StatesGroup):
+    waiting_for_replacement_html = State()
 
 
 __all__ = [
@@ -56,4 +62,5 @@ __all__ = [
     "ButtonManagementStates",
     "ChannelManagementStates",
     "RichChannelPostStates",
+    "RichPublishedPostStates",
 ]

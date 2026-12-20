@@ -44,6 +44,12 @@ def _home_keyboard(language: str) -> InlineKeyboardMarkup:
                     style="success",
                 )
             ],
+            [
+                InlineKeyboardButton(
+                    text="🗂 مدیریت پست‌های منتشرشده" if fa else "🗂 Manage published posts",
+                    callback_data="richposts:list",
+                )
+            ],
         ]
     )
 

@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 DEFAULT_ATTACHMENTS_FILE = Path("data/rich_message_media_attachments.json")
 MAX_TELEGRAM_ALBUM_ITEMS = 10
 MAX_CAPTION_CHARS = 1024
-_ALLOWED_KINDS = frozenset({"photo", "video", "document"})
+_ALLOWED_KINDS = frozenset({"photo", "video", "animation", "audio", "voice", "document"})
 logger = logging.getLogger(__name__)
 _LOCKS: dict[str, RLock] = {}
 _LOCKS_GUARD = RLock()
@@ -74,7 +74,7 @@ class RichMediaAttachmentStore:
         return f"{owner_id}:{draft_id}"
 
     @staticmethod
-    def _normalize_asset(asset: dict[str, Any]) -> dict[str, str]:
+    def _normalize_asset(asset: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(asset, dict):
             raise TypeError("Media asset must be an object.")
         asset_id = asset.get("id")
@@ -90,9 +90,47 @@ class RichMediaAttachmentStore:
         file_unique_id = asset.get("file_unique_id")
         if isinstance(file_unique_id, str) and file_unique_id:
             result["file_unique_id"] = file_unique_id[:256]
+
+        # Legacy document uploads intentionally ignore their incoming Telegram caption.
+        if kind != "document":
+            caption = asset.get("caption", "") or ""
+            credit = asset.get("credit", "") or ""
+            if not isinstance(caption, str) or len(caption.strip()) > MAX_CAPTION_CHARS:
+                raise ValueError("Media caption cannot exceed 1024 characters.")
+            if not isinstance(credit, str) or len(credit.strip()) > 120:
+                raise ValueError("Media credit cannot exceed 120 characters.")
+            if caption.strip():
+                result["caption"] = caption.strip()
+            if credit.strip():
+                result["credit"] = credit.strip()
+
+        title = asset.get("title", "") or ""
+        performer = asset.get("performer", "") or ""
+        if kind == "audio":
+            if not isinstance(title, str) or len(title.strip()) > 64:
+                raise ValueError("Audio title cannot exceed 64 characters.")
+            if not isinstance(performer, str) or len(performer.strip()) > 64:
+                raise ValueError("Audio performer cannot exceed 64 characters.")
+            if title.strip():
+                result["title"] = title.strip()
+            if performer.strip():
+                result["performer"] = performer.strip()
+        elif title or performer:
+            raise ValueError(
+                "Title and performer metadata are only valid for audio files."
+            )
+
+        has_spoiler = asset.get("has_spoiler", False)
+        if not isinstance(has_spoiler, bool):
+            raise TypeError("Media spoiler setting must be a boolean.")
+        if kind in {"photo", "video", "animation"}:
+            if has_spoiler:
+                result["has_spoiler"] = True
+        elif has_spoiler:
+            raise ValueError("Spoiler settings require photo, video or animation media.")
         return result
 
-    def list_for_draft(self, owner_id: int, draft_id: str) -> list[dict[str, str]]:
+    def list_for_draft(self, owner_id: int, draft_id: str) -> list[dict[str, Any]]:
         key = self._key(owner_id, draft_id)
         with self._lock:
             value = self._read()["drafts"].get(key, [])
@@ -107,7 +145,7 @@ class RichMediaAttachmentStore:
         asset: dict[str, Any],
         *,
         limit: int,
-    ) -> list[dict[str, str]]:
+    ) -> list[dict[str, Any]]:
         key = self._key(owner_id, draft_id)
         normalized = self._normalize_asset(asset)
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
@@ -129,7 +167,113 @@ class RichMediaAttachmentStore:
             self._write(payload)
             return [dict(item) for item in updated]
 
-    def remove(self, owner_id: int, draft_id: str, index: int) -> list[dict[str, str]]:
+    def update_media_metadata(
+        self,
+        owner_id: int,
+        draft_id: str,
+        index: int,
+        *,
+        caption: str | None = None,
+        credit: str | None = None,
+        has_spoiler: bool | None = None,
+        title: str | None = None,
+        performer: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Update metadata for photo, video, animation, audio, voice or document media."""
+        key = self._key(owner_id, draft_id)
+        if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+            raise ValueError("Invalid media attachment position.")
+        if caption is not None:
+            if not isinstance(caption, str) or len(caption.strip()) > MAX_CAPTION_CHARS:
+                raise ValueError("Media caption cannot exceed 1024 characters.")
+            caption = caption.strip()
+        if credit is not None:
+            if not isinstance(credit, str) or len(credit.strip()) > 120:
+                raise ValueError("Media credit cannot exceed 120 characters.")
+            credit = credit.strip()
+        if title is not None:
+            if not isinstance(title, str) or len(title.strip()) > 64:
+                raise ValueError("Audio title cannot exceed 64 characters.")
+            title = title.strip()
+        if performer is not None:
+            if not isinstance(performer, str) or len(performer.strip()) > 64:
+                raise ValueError("Audio performer cannot exceed 64 characters.")
+            performer = performer.strip()
+        if has_spoiler is not None and not isinstance(has_spoiler, bool):
+            raise TypeError("Media spoiler setting must be a boolean.")
+        if all(
+            value is None
+            for value in (caption, credit, has_spoiler, title, performer)
+        ):
+            raise ValueError("At least one media setting must be changed.")
+
+        with self._lock:
+            payload = self._read()
+            current = payload["drafts"].get(key, [])
+            if not isinstance(current, list) or index >= len(current):
+                raise IndexError("Media attachment not found.")
+            updated = [dict(item) for item in current]
+            item = updated[index]
+            kind = item.get("kind")
+            if kind not in _ALLOWED_KINDS:
+                raise ValueError("Unsupported media attachment type.")
+            if has_spoiler is not None and kind not in {"photo", "video", "animation"}:
+                raise ValueError("Spoiler settings require photo, video or animation media.")
+            if (caption is not None or credit is not None) and kind == "document":
+                raise ValueError(
+                    "Document upload captions remain unchanged for compatibility."
+                )
+            if (title is not None or performer is not None) and kind != "audio":
+                raise ValueError("Title and performer settings require an audio attachment.")
+
+            for field, value in (
+                ("caption", caption),
+                ("credit", credit),
+                ("title", title),
+                ("performer", performer),
+            ):
+                if value is not None:
+                    if value:
+                        item[field] = value
+                    else:
+                        item.pop(field, None)
+            if has_spoiler is not None:
+                if has_spoiler:
+                    item["has_spoiler"] = True
+                else:
+                    item.pop("has_spoiler", None)
+            payload["drafts"][key] = updated
+            self._write(payload)
+            return [dict(item) for item in updated]
+
+    def update_photo_metadata(
+        self,
+        owner_id: int,
+        draft_id: str,
+        index: int,
+        *,
+        caption: str | None = None,
+        credit: str | None = None,
+        has_spoiler: bool | None = None,
+    ) -> list[dict[str, Any]]:
+        """Backward-compatible photo-only metadata update API."""
+        current = self.list_for_draft(owner_id, draft_id)
+        if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+            raise ValueError("Invalid media attachment position.")
+        if index >= len(current):
+            raise IndexError("Media attachment not found.")
+        if current[index].get("kind") != "photo":
+            raise ValueError("Photo settings can only be applied to photo attachments.")
+        return self.update_media_metadata(
+            owner_id,
+            draft_id,
+            index,
+            caption=caption,
+            credit=credit,
+            has_spoiler=has_spoiler,
+        )
+
+    def remove(self, owner_id: int, draft_id: str, index: int) -> list[dict[str, Any]]:
         key = self._key(owner_id, draft_id)
         if isinstance(index, bool) or not isinstance(index, int) or index < 0:
             raise ValueError("Invalid media attachment position.")
@@ -158,20 +302,22 @@ class RichMediaAttachmentStore:
 
 
 def validate_media_collection(attachments: list[dict[str, Any]]) -> None:
+    """Validate media groups against Telegram's album type restrictions."""
     if not isinstance(attachments, list) or not attachments:
         raise ValueError("At least one media item is required.")
     if len(attachments) > MAX_TELEGRAM_ALBUM_ITEMS:
-        raise RichMediaLimitError("Telegram allows at most 10 items in one media album.")
+        raise RichMediaLimitError(
+            "Telegram allows at most 10 items in one media album."
+        )
     if any(not isinstance(item, dict) for item in attachments):
         raise ValueError("Invalid media attachment record.")
     kinds = {item.get("kind") for item in attachments}
-    if len(kinds) != 1 and "document" in kinds:
-        raise RichMediaLimitError(
-            "Telegram albums cannot mix documents with photos or videos. "
-            "Keep one media type per draft."
-        )
     if not kinds.issubset(_ALLOWED_KINDS):
         raise ValueError("Unsupported media type in draft attachments.")
+    if len(kinds) > 1 and ("document" in kinds or "audio" in kinds):
+        raise RichMediaLimitError(
+            "Telegram audio and document albums cannot be mixed with other media types."
+        )
 
 
 def effective_media_limit(owner_id: int) -> int:
@@ -247,6 +393,48 @@ def build_media_caption(draft: dict[str, Any]) -> str:
     return caption
 
 
+def build_media_item_caption(
+    draft_caption: str,
+    attachment: dict[str, Any],
+    *,
+    include_draft_caption: bool,
+) -> str:
+    """Combine the draft caption with one media caption and optional credit."""
+    if not isinstance(attachment, dict):
+        raise TypeError("Media attachment must be an object.")
+    parts: list[str] = []
+    if include_draft_caption and draft_caption:
+        parts.append(draft_caption)
+    item_caption = attachment.get("caption", "")
+    credit = attachment.get("credit", "")
+    if not isinstance(item_caption, str) or not isinstance(credit, str):
+        raise ValueError("Media caption metadata is invalid.")
+    if item_caption.strip():
+        parts.append(html.escape(item_caption.strip()))
+    if credit.strip():
+        parts.append(f"<i>— {html.escape(credit.strip())}</i>")
+    combined = "\n\n".join(parts)
+    if len(combined) > MAX_CAPTION_CHARS:
+        raise RichMediaLimitError(
+            "The combined draft and media caption cannot exceed 1024 characters."
+        )
+    return combined
+
+
+def build_photo_caption(
+    draft_caption: str,
+    attachment: dict[str, Any],
+    *,
+    include_draft_caption: bool,
+) -> str:
+    """Backward-compatible caption builder for photo attachments."""
+    return build_media_item_caption(
+        draft_caption,
+        attachment,
+        include_draft_caption=include_draft_caption,
+    )
+
+
 async def send_draft_media(
     bot: Any,
     chat_id: int,
@@ -254,11 +442,13 @@ async def send_draft_media(
     draft: dict[str, Any],
     reply_markup: Any = None,
 ) -> Any | None:
-    """Send one media item or a Telegram album; return its first message.
-
-    Returns None when the draft has no media so the caller can use Rich Messages.
-    """
-    from aiogram.types import InputMediaDocument, InputMediaPhoto, InputMediaVideo
+    """Send supported media types while preserving order and per-item metadata."""
+    from aiogram.types import (
+        InputMediaAudio,
+        InputMediaDocument,
+        InputMediaPhoto,
+        InputMediaVideo,
+    )
 
     draft_id = draft.get("id")
     if not isinstance(draft_id, str):
@@ -273,46 +463,100 @@ async def send_draft_media(
         )
     validate_media_collection(attachments)
     caption = build_media_caption(draft)
-    if len(attachments) == 1:
-        item = attachments[0]
-        kwargs = {
+
+    async def send_one(item: dict[str, Any], index: int) -> Any:
+        kind = item["kind"]
+        if kind == "document":
+            caption_value = caption if index == 0 else ""
+        else:
+            caption_value = build_media_item_caption(
+                caption, item, include_draft_caption=index == 0
+            )
+        kwargs: dict[str, Any] = {
             "chat_id": chat_id,
-            "caption": caption,
-            "parse_mode": "HTML",
-            "reply_markup": reply_markup,
+            "caption": caption_value or None,
+            "parse_mode": "HTML" if caption_value else None,
         }
-        if item["kind"] == "photo":
+        if index == 0 and reply_markup is not None:
+            kwargs["reply_markup"] = reply_markup
+        if kind == "photo":
+            kwargs["has_spoiler"] = item.get("has_spoiler", False) is True
             return await bot.send_photo(photo=item["file_id"], **kwargs)
-        if item["kind"] == "video":
+        if kind == "video":
+            kwargs["has_spoiler"] = item.get("has_spoiler", False) is True
             return await bot.send_video(video=item["file_id"], **kwargs)
-        if item["kind"] == "document":
+        if kind == "animation":
+            kwargs["has_spoiler"] = item.get("has_spoiler", False) is True
+            return await bot.send_animation(animation=item["file_id"], **kwargs)
+        if kind == "audio":
+            if item.get("title"):
+                kwargs["title"] = item["title"]
+            if item.get("performer"):
+                kwargs["performer"] = item["performer"]
+            return await bot.send_audio(audio=item["file_id"], **kwargs)
+        if kind == "voice":
+            return await bot.send_voice(voice=item["file_id"], **kwargs)
+        if kind == "document":
             return await bot.send_document(document=item["file_id"], **kwargs)
         raise ValueError("Unsupported attached media type.")
 
+    kinds = {item["kind"] for item in attachments}
+    sequential = (
+        len(attachments) == 1
+        or "animation" in kinds
+        or "voice" in kinds
+        or ("audio" in kinds and len(kinds) > 1)
+    )
+    if sequential:
+        first = None
+        for index, item in enumerate(attachments):
+            sent = await send_one(item, index)
+            if first is None:
+                first = sent
+        return first
+
     media: list[Any] = []
     for index, item in enumerate(attachments):
-        caption_value = caption if index == 0 else None
+        kind = item["kind"]
+        if kind == "document":
+            caption_value = caption if index == 0 else ""
+        else:
+            caption_value = build_media_item_caption(
+                caption, item, include_draft_caption=index == 0
+            )
         parse_mode = "HTML" if caption_value else None
-        if item["kind"] == "photo":
+        common = {
+            "media": item["file_id"],
+            "caption": caption_value or None,
+            "parse_mode": parse_mode,
+        }
+        if kind == "photo":
             media.append(
                 InputMediaPhoto(
-                    media=item["file_id"], caption=caption_value, parse_mode=parse_mode
+                    **common,
+                    has_spoiler=item.get("has_spoiler", False) is True,
                 )
             )
-        elif item["kind"] == "video":
+        elif kind == "video":
             media.append(
                 InputMediaVideo(
-                    media=item["file_id"], caption=caption_value, parse_mode=parse_mode
+                    **common,
+                    has_spoiler=item.get("has_spoiler", False) is True,
                 )
             )
-        elif item["kind"] == "document":
+        elif kind == "audio":
             media.append(
-                InputMediaDocument(
-                    media=item["file_id"], caption=caption_value, parse_mode=parse_mode
+                InputMediaAudio(
+                    **common,
+                    title=item.get("title"),
+                    performer=item.get("performer"),
                 )
             )
+        elif kind == "document":
+            media.append(InputMediaDocument(**common))
         else:
             raise ValueError("Unsupported attached media type.")
+
     sent = await bot.send_media_group(chat_id=chat_id, media=media)
     if not isinstance(sent, list) or not sent:
         raise RichMediaError("Telegram did not return the media album messages.")

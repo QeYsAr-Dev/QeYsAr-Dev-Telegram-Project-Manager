@@ -47,6 +47,12 @@ def test_active_qdiamond_subscription_grants_ten_button_capacity(monkeypatch):
         def get_tier(user_id, *, now=None):
             return "diamond_2" if user_id == 1234 else "free"
 
+        @staticmethod
+        def get_limit(user_id, limit_name, *, now=None):
+            if user_id == 1234 and limit_name == "buttons_per_message":
+                return 10
+            return 0
+
     class NoLegacyVip:
         @staticmethod
         def is_vip_active(user_id):
@@ -61,3 +67,30 @@ def test_active_qdiamond_subscription_grants_ten_button_capacity(monkeypatch):
     assert plan_service.get_max_buttons(1234) == 10
     assert plan_service.get_user_plan(9999) == FREE_PLAN
     assert plan_service.get_max_buttons(9999) == 5
+
+
+def test_qdiamond_button_builder_uses_tier_specific_limits(monkeypatch, tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from bot.services import plan_service
+    from bot.services.qdiamond_tiers import QDiamondTierService
+
+    monkeypatch.delenv("QBUTTON_OWNER_ID", raising=False)
+    monkeypatch.delenv("QBUTTONS_PREMIUM_USER_IDS", raising=False)
+    tiers = QDiamondTierService(tmp_path / "plans.json", tmp_path / "subs.json")
+    monkeypatch.setattr(plan_service, "QDiamondTierService", lambda: tiers)
+
+    class NoLegacyVip:
+        @staticmethod
+        def is_vip_active(_user_id):
+            return False
+
+    monkeypatch.setattr(plan_service, "PostQuotaService", lambda: NoLegacyVip())
+    expiry = datetime.now(UTC) + timedelta(days=30)
+
+    tiers.set_subscription(1234, "diamond_1", expiry)
+    assert plan_service.get_max_buttons(1234) == 5
+    tiers.set_subscription(1234, "diamond_2", expiry)
+    assert plan_service.get_max_buttons(1234) == 10
+    tiers.set_subscription(1234, "diamond_3", expiry)
+    assert plan_service.get_max_buttons(1234) == 50

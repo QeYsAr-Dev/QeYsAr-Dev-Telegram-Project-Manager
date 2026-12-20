@@ -17,6 +17,7 @@ from aiogram.types import (
     PreCheckoutQuery,
 )
 
+from bot.services.channel_ownership import ChannelOwnershipStore
 from bot.services.language_service import LanguageService
 from bot.services.qdiamond_commerce import (
     QDiamondOrderError,
@@ -52,6 +53,9 @@ TIER_FEATURES = {
 class QDiamondAdminStates(StatesGroup):
     waiting_for_price = State()
     waiting_for_duration = State()
+    waiting_for_channels_limit = State()
+    waiting_for_buttons_limit = State()
+    waiting_for_media_limit = State()
 
 
 def _language(user_id: int) -> str:
@@ -73,6 +77,7 @@ def build_qdiamond_store_message(
     owner_access: bool,
     subscription: dict | None,
     plans: dict,
+    channel_usage: tuple[int, int | None] | None = None,
 ):
     """Build the Q Diamond page with a native in-message creator button."""
     from aiogram.types import (
@@ -115,6 +120,17 @@ def build_qdiamond_store_message(
                         "پرداخت اشتراک دیجیتال از طریق Telegram Stars انجام می‌شود."
                         if fa
                         else "Digital subscription payments use Telegram Stars."
+                    )
+                ),
+                InputRichBlockParagraph(
+                    text=(
+                        "سقف رسانه هر پیام از کمترین مقدارِ سهمیه پلن، تنظیمات Media Studio "
+                        "و محدودیت فنی ۱۰ رسانه‌ای آلبوم تلگرام محاسبه می‌شود. "
+                        "سقف فنی استودیوی پیام برای دکمه‌ها ۵۰ عدد است."
+                        if fa
+                        else "The effective media allowance is the lowest of the plan quota, "
+                        "the Media Studio setting, and Telegram's 10-item album limit. "
+                        "The Rich Message Studio has a hard maximum of 50 buttons per message."
                     )
                 ),
             ]
@@ -177,18 +193,30 @@ def build_qdiamond_store_message(
             valid_price = isinstance(price, int) and not isinstance(price, bool) and price > 0
             any_purchase_option = any_purchase_option or (enabled and valid_price)
 
+            tier_limits = plan.get("limits", {})
+            if not isinstance(tier_limits, dict):
+                tier_limits = {}
+            tier_channel_limit = tier_limits.get("channels")
+            tier_button_limit = tier_limits.get("buttons_per_message", 0)
+            tier_media_limit = tier_limits.get("media_per_message", 0)
+            channel_text = "نامحدود" if tier_channel_limit is None else str(tier_channel_limit)
+            button_text = "نامحدود" if tier_button_limit is None else str(tier_button_limit)
+            media_text = "نامحدود" if tier_media_limit is None else str(tier_media_limit)
             if fa:
                 price_text = f"{price} ستاره ⭐" if valid_price else "قیمت هنوز تنظیم نشده"
                 status = "فعال" if enabled else "غیرفعال"
                 detail = (
                     f"{duration} روز · {descriptions[tier]} · "
-                    f"قیمت: {price_text} · وضعیت فروش: {status}"
+                    f"کانال: {channel_text} · دکمه هر پیام: {button_text} · "
+                    f"سقف پلن رسانه: {media_text} · قیمت: {price_text} · فروش: {status}"
                 )
             else:
                 price_text = f"{price} Stars ⭐" if valid_price else "Price not configured"
                 status = "Enabled" if enabled else "Disabled"
                 detail = (
-                    f"{duration} days · {descriptions[tier]} · Price: {price_text} · Sale: {status}"
+                    f"{duration} days · {descriptions[tier]} · Channels: {channel_text} · "
+                    f"Buttons/message: {button_text} · Plan media quota: {media_text} · "
+                    f"Price: {price_text} · Sale: {status}"
                 )
 
             blocks.extend(
@@ -209,6 +237,17 @@ def build_qdiamond_store_message(
                     )
                 )
             )
+
+    if channel_usage is not None:
+        channel_count, channel_limit = channel_usage
+        limit_text = "نامحدود" if channel_limit is None else str(channel_limit)
+        limit_text_en = "Unlimited" if channel_limit is None else str(channel_limit)
+        usage_text = (
+            f"کانال‌های ثبت‌شده: {channel_count} از {limit_text}"
+            if fa
+            else f"Registered channels: {channel_count} of {limit_text_en}"
+        )
+        blocks.append(InputRichBlockParagraph(text=usage_text))
 
     blocks.extend(
         [
@@ -245,6 +284,8 @@ async def show_store_page(
     tiers = QDiamondTierService()
     plans = tiers.get_plans()["plans"]
     subscription = tiers.get_subscription(user_id)
+    channel_count = len(ChannelOwnershipStore().list_for_owner(user_id))
+    channel_limit = tiers.get_limit(user_id, "channels")
 
     rows: list[list[InlineKeyboardButton]] = [
         [
@@ -291,6 +332,16 @@ async def show_store_page(
     rows.append(
         [
             InlineKeyboardButton(
+                text=("📡 مدیریت کانال‌های من" if language == "fa" else "📡 Manage my channels"),
+                callback_data="channels:list",
+                style="primary",
+            )
+        ]
+    )
+
+    rows.append(
+        [
+            InlineKeyboardButton(
                 text=(
                     "✍️ انتشار پیام HTML پیشرفته"
                     if language == "fa"
@@ -322,12 +373,27 @@ async def show_store_page(
         owner_access=owner_access,
         subscription=subscription,
         plans=plans,
+        channel_usage=(channel_count, channel_limit),
     )
     markup = InlineKeyboardMarkup(inline_keyboard=rows)
     if edit:
         await message.edit_text(rich_message=rich_message, reply_markup=markup)
     else:
         await message.answer_rich(rich_message=rich_message, reply_markup=markup)
+
+
+@router.callback_query(F.data == "qds:home")
+async def qdiamond_home_callback(callback: CallbackQuery, state: FSMContext) -> None:
+    if not isinstance(callback.message, Message):
+        await callback.answer()
+        return
+    await callback.answer()
+    await state.clear()
+    await show_store_page(
+        callback.message,
+        _language(callback.from_user.id),
+        edit=True,
+    )
 
 
 @router.callback_query(F.data.startswith("qds:buy:"))
@@ -571,6 +637,38 @@ def _admin_keyboard(plans: dict) -> InlineKeyboardMarkup:
                 ),
             ]
         )
+        channel_limit = plan.get("limits", {}).get("channels")
+        channel_label = "نامحدود" if channel_limit is None else str(channel_limit)
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"📡 کانال‌های {label}: {channel_label}"[:64],
+                    callback_data=f"qdm:channels:{tier}",
+                    style="primary",
+                )
+            ]
+        )
+        limits = plan.get("limits", {})
+        if not isinstance(limits, dict):
+            limits = {}
+        button_limit = limits.get("buttons_per_message", 0)
+        media_limit = limits.get("media_per_message", 0)
+        button_label = "∞" if button_limit is None else str(button_limit)
+        media_label = "∞" if media_limit is None else str(media_limit)
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"🔘 دکمه پیام {label}: {button_label}"[:64],
+                    callback_data=f"qdm:buttons:{tier}",
+                    style="primary",
+                ),
+                InlineKeyboardButton(
+                    text=f"🖼 رسانه {label}: {media_label}"[:64],
+                    callback_data=f"qdm:media:{tier}",
+                    style="primary",
+                ),
+            ]
+        )
 
     rows.extend(
         [
@@ -615,11 +713,23 @@ async def _send_admin_panel(message: Message) -> None:
         price = plan.get("price")
         duration = plan.get("duration_days", 30)
         enabled = plan.get("enabled") is True
+        limits = plan.get("limits", {})
+        if not isinstance(limits, dict):
+            limits = {}
+        channel_limit = limits.get("channels")
+        button_limit = limits.get("buttons_per_message", 0)
+        media_limit = limits.get("media_per_message", 0)
+        channel_label = "نامحدود" if channel_limit is None else str(channel_limit)
+        button_label = "نامحدود" if button_limit is None else str(button_limit)
+        media_label = "نامحدود" if media_limit is None else str(media_limit)
 
         body += (
             f"<p><b>{TIER_LABELS[tier][0]}</b>"
             f" · {duration} روز"
             f" · {price if price else 'بدون قیمت'} ⭐"
+            f" · کانال: {channel_label}"
+            f" · دکمه/پیام: {button_label}"
+            f" · رسانه/پیام: {media_label}"
             f" · {'فعال' if enabled else 'غیرفعال'}</p>"
         )
 
@@ -850,6 +960,50 @@ async def qdiamond_admin_callback(
         await _send_admin_report(callback.message)
         return
 
+    if len(parts) == 3 and action in {"channels", "buttons", "media"}:
+        tier = parts[2]
+        if tier not in TIERS:
+            return
+        limit_name = {
+            "channels": "channels",
+            "buttons": "buttons_per_message",
+            "media": "media_per_message",
+        }[action]
+        plan = QDiamondTierService().get_plans()["plans"].get(tier, {})
+        if not isinstance(plan, dict):
+            return
+        limits = plan.get("limits", {})
+        if not isinstance(limits, dict):
+            return
+        current_limit = limits.get(limit_name)
+        current_text = "نامحدود" if current_limit is None else str(current_limit)
+        state_for_limit = {
+            "channels": QDiamondAdminStates.waiting_for_channels_limit,
+            "buttons": QDiamondAdminStates.waiting_for_buttons_limit,
+            "media": QDiamondAdminStates.waiting_for_media_limit,
+        }[action]
+        if action == "channels":
+            prompt = (
+                f"حد کانال‌های {TIER_LABELS[tier][0]} فعلی: {current_text}\n\n"
+                "عدد ۰ تا ۱۰۰۰ را ارسال کن. برای نامحدود بودن، ‎-1‎ را بفرست."
+            )
+        elif action == "buttons":
+            prompt = (
+                f"سقف دکمه هر پیام {TIER_LABELS[tier][0]} فعلی: {current_text}\n\n"
+                "عدد ۰ تا ۵۰ را ارسال کن. صفر یعنی غیرفعال و ‎-1‎ یعنی نامحدود."
+            )
+        else:
+            prompt = (
+                f"سقف رسانه هر پیام {TIER_LABELS[tier][0]} فعلی: {current_text}\n\n"
+                "عدد ۰ تا ۵۰ را ارسال کن. صفر یعنی غیرفعال و ‎-1‎ یعنی نامحدود. "
+                "محدودیت فنی آلبوم تلگرام حداکثر ۱۰ رسانه است."
+            )
+        await state.clear()
+        await state.set_state(state_for_limit)
+        await state.update_data(tier=tier, limit_name=limit_name)
+        await callback.message.answer(prompt)
+        return
+
     if len(parts) != 3:
         return
 
@@ -985,4 +1139,73 @@ async def qdiamond_admin_set_duration(
 
     await state.clear()
     await message.answer("مدت اشتراک به‌روزرسانی شد.")
+    await _send_admin_panel(message)
+
+
+async def _save_qdiamond_quota_limit(message: Message, state: FSMContext) -> None:
+    if message.from_user is None or not is_owner(message.from_user.id):
+        await state.clear()
+        return
+
+    data = await state.get_data()
+    tier = data.get("tier")
+    limit_name = data.get("limit_name")
+    if tier not in TIERS or limit_name not in {"buttons_per_message", "media_per_message"}:
+        await state.clear()
+        await message.answer("پلن یا نوع سهمیه انتخاب‌شده معتبر نیست.")
+        return
+
+    raw = (message.text or "").strip()
+    if raw in {"-1", "نامحدود", "unlimited"}:
+        limit = None
+    elif raw.isascii() and raw.isdigit() and 0 <= int(raw) <= 50:
+        limit = int(raw)
+    else:
+        await message.answer("عدد مجاز ۰ تا ۵۰ است؛ برای نامحدود بودن ‎-1‎ را ارسال کن.")
+        return
+
+    QDiamondTierService().update_plan_limit(tier, limit_name, limit)
+    await state.clear()
+    await message.answer("✅ سهمیه پلن با موفقیت به‌روزرسانی شد.")
+    await _send_admin_panel(message)
+
+
+@router.message(QDiamondAdminStates.waiting_for_buttons_limit, F.text)
+async def qdiamond_admin_set_buttons_limit(message: Message, state: FSMContext) -> None:
+    await _save_qdiamond_quota_limit(message, state)
+
+
+@router.message(QDiamondAdminStates.waiting_for_media_limit, F.text)
+async def qdiamond_admin_set_media_limit(message: Message, state: FSMContext) -> None:
+    await _save_qdiamond_quota_limit(message, state)
+
+
+@router.message(QDiamondAdminStates.waiting_for_channels_limit, F.text)
+async def qdiamond_admin_set_channels_limit(
+    message: Message,
+    state: FSMContext,
+) -> None:
+    if message.from_user is None or not is_owner(message.from_user.id):
+        await state.clear()
+        return
+
+    raw = (message.text or "").strip()
+    if raw in {"-1", "نامحدود", "unlimited"}:
+        limit = None
+    elif raw.isascii() and raw.isdigit() and 0 <= int(raw) <= 1000:
+        limit = int(raw)
+    else:
+        await message.answer("عدد مجاز ۰ تا ۱۰۰۰ است؛ برای نامحدود بودن ‎-1‎ را ارسال کن.")
+        return
+
+    data = await state.get_data()
+    tier = data.get("tier")
+    if tier not in TIERS:
+        await state.clear()
+        await message.answer("پلن انتخاب‌شده معتبر نیست.")
+        return
+
+    QDiamondTierService().update_channel_limit(tier, limit)
+    await state.clear()
+    await message.answer("✅ محدودیت تعداد کانال‌های پلن به‌روزرسانی شد.")
     await _send_admin_panel(message)

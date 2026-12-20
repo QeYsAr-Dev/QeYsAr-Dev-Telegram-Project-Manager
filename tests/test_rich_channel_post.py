@@ -75,7 +75,9 @@ def test_validator_rejects_oversized_content() -> None:
 
 @pytest.mark.asyncio
 async def test_channel_creator_can_publish_html_when_bot_can_post(tmp_path) -> None:
-    service = ChannelAccessService(ChannelOwnershipStore(tmp_path / "channels.json"))
+    store = ChannelOwnershipStore(tmp_path / "channels.json")
+    store.register_creator(chat_id=-100123, owner_user_id=101, title="HTML channel")
+    service = ChannelAccessService(store)
     bot = PostingBot({101: ("creator", False)})
 
     record = await service.verify_can_post(bot, -100123, 101)
@@ -118,3 +120,90 @@ async def test_unapproved_channel_admin_cannot_publish_html(tmp_path) -> None:
 
     with pytest.raises(ChannelAccessDenied, match="approved"):
         await service.verify_can_post(bot, -100123, 303)
+
+
+@pytest.mark.asyncio
+async def test_html_posting_does_not_automatically_register_unlisted_channel(tmp_path):
+    store = ChannelOwnershipStore(tmp_path / "channels.json")
+    service = ChannelAccessService(store)
+    bot = PostingBot({101: ("creator", False)})
+
+    with pytest.raises(ChannelAccessDenied, match="Q Diamond"):
+        await service.verify_can_post(bot, -100123, 101)
+
+    assert store.get(-100123) is None
+
+
+@pytest.mark.asyncio
+async def test_qbutton_owner_can_publish_when_telegram_confirms_channel_admin_rights(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("QBUTTON_OWNER_ID", "999")
+    store = ChannelOwnershipStore(tmp_path / "channels.json")
+    store.register_creator(chat_id=-100123, owner_user_id=101, title="HTML channel")
+    service = ChannelAccessService(store)
+    bot = PostingBot({101: ("creator", False), 999: ("administrator", True)})
+
+    record = await service.verify_can_post(bot, -100123, 999)
+
+    assert record["owner_user_id"] == 101
+    assert 999 not in record["manager_user_ids"]
+
+
+@pytest.mark.asyncio
+async def test_qbutton_owner_can_manage_when_telegram_confirms_edit_rights(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("QBUTTON_OWNER_ID", "999")
+    store = ChannelOwnershipStore(tmp_path / "channels.json")
+    store.register_creator(chat_id=-100123, owner_user_id=101, title="HTML channel")
+    service = ChannelAccessService(store)
+
+    class EditBot(PostingBot):
+        async def get_chat_member(self, chat_id: int, user_id: int):
+            if user_id == self.bot_id:
+                return SimpleNamespace(
+                    status="administrator",
+                    can_edit_messages=True,
+                    can_post_messages=True,
+                )
+            details = self.members.get(user_id)
+            if details is None:
+                raise LookupError(user_id)
+            return SimpleNamespace(
+                status=details[0],
+                can_edit_messages=details[1],
+                can_post_messages=details[1],
+            )
+
+    bot = EditBot({101: ("creator", False), 999: ("administrator", True)})
+
+    record = await service.verify_and_authorize(bot, -100123, 999)
+
+    assert record["owner_user_id"] == 101
+
+
+@pytest.mark.asyncio
+async def test_qbutton_owner_without_live_telegram_admin_permission_is_denied(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("QBUTTON_OWNER_ID", "999")
+    store = ChannelOwnershipStore(tmp_path / "channels.json")
+    store.register_creator(chat_id=-100123, owner_user_id=101, title="HTML channel")
+    service = ChannelAccessService(store)
+    bot = PostingBot({101: ("creator", False), 999: ("member", False)})
+
+    with pytest.raises(ChannelAccessDenied, match="Q BUTTON owner"):
+        await service.verify_can_post(bot, -100123, 999)
+
+
+def test_qbutton_owner_can_see_registered_channels_for_admin_management(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("QBUTTON_OWNER_ID", "999")
+    store = ChannelOwnershipStore(tmp_path / "channels.json")
+    store.register_creator(chat_id=-100123, owner_user_id=101, title="HTML channel")
+
+    channels = store.list_for_user(999)
+
+    assert [item["chat_id"] for item in channels] == [-100123]

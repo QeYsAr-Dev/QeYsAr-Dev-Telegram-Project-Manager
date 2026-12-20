@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
-from bot.features.qcoin_service import QCoinError, QCoinWalletService
 from bot.services.button_builder_service import (
     MAX_FREE_BUTTONS,
     MAX_PREMIUM_BUTTONS,
@@ -45,13 +44,6 @@ def get_user_plan(user_id: int) -> str:
     if get_user_tier(user_id) != "free":
         return PREMIUM_PLAN
 
-    # A time-limited Q Coin add-on grants the same ten-button capacity as Premium.
-    # Corrupt/unavailable wallet data fails closed and never grants entitlement.
-    try:
-        if QCoinWalletService().has_active_button_pack(user_id):
-            return PREMIUM_PLAN
-    except QCoinError:
-        pass
 
     if PostQuotaService().is_vip_active(user_id):
         return PREMIUM_PLAN
@@ -60,9 +52,16 @@ def get_user_plan(user_id: int) -> str:
 
 
 def get_max_buttons(user_id: int) -> int:
-    """Keep the existing button-builder API and its legacy VIP behavior."""
+    """Return the active Q Diamond quota while preserving legacy VIP add-ons."""
     if is_owner(user_id):
         return OWNER_MAX_BUTTONS
+
+    if get_user_tier(user_id) != "free":
+        tier_limit = get_feature_limit(user_id, "buttons_per_message")
+        if tier_limit is None:
+            return OWNER_MAX_BUTTONS
+        return min(tier_limit, OWNER_MAX_BUTTONS)
+
     if get_user_plan(user_id) == PREMIUM_PLAN:
         return MAX_PREMIUM_BUTTONS
     return MAX_FREE_BUTTONS
@@ -128,5 +127,3 @@ def is_qdiamond_active(
 ) -> bool:
     """Backward-compatible feature gate for the existing Q Reactions handlers."""
     return has_feature(user_id, "q_reactions", now=now)
-
-# QCOIN_BUTTON_PACK_STAGE10

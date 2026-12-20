@@ -155,32 +155,6 @@ FEATURES: dict[str, dict[str, Any]] = {
         },
         "ranges": {"default_duration_days": (1, 3650)},
     },
-    "qcoin": {
-        "label": "Q Coin",
-        "description": (
-            "کیف پول اعتباری داخلی با دفترکل تغییرناپذیر؛ پرداخت خارجی در این مرحله فعال نیست."
-        ),
-        "defaults": {
-            "enabled": False,
-            "unit_name": "Q Coin",
-            "minimum_transfer": 1,
-            "daily_transfer_limit": 0,
-            "transfer_enabled": False,
-            "max_balance": 1000000000,
-            "history_page_size": 10,
-            "button_pack_10_enabled": False,
-            "button_pack_10_price": 0,
-            "button_pack_10_duration_days": 30,
-        },
-        "ranges": {
-            "minimum_transfer": (1, 1000000),
-            "daily_transfer_limit": (0, 100000000),
-            "max_balance": (1, 9000000000000000),
-            "history_page_size": (5, 20),
-            "button_pack_10_price": (0, 1000000000),
-            "button_pack_10_duration_days": (1, 3650),
-        },
-    },
     "advanced_modes": {
         "label": "حالت‌های پیشرفته تلگرام",
         "description": "جست‌وجوی Inline و دستیار Telegram Business / Secretary با مجوزهای محدود.",
@@ -368,7 +342,3 @@ class FeatureSettingsStore:
 # DISCUSSION_SETTINGS_STAGE07
 
 # TELEGRAM_MODES_SETTINGS_STAGE08
-
-# QCOIN_WALLET_STAGE09
-
-# QCOIN_BUTTON_PACK_SETTINGS_STAGE10

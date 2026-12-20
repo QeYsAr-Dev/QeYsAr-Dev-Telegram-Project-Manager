@@ -95,18 +95,6 @@ FIELD_LABELS: dict[str, dict[str, str]] = {
         "allow_tier_2": "Diamond 2",
         "allow_tier_3": "Diamond 3",
     },
-    "qcoin": {
-        "enabled": "فعال بودن کیف پول Q Coin",
-        "unit_name": "نام واحد",
-        "minimum_transfer": "حداقل انتقال",
-        "daily_transfer_limit": "سقف انتقال روزانه",
-        "transfer_enabled": "اجازه انتقال کاربر به کاربر",
-        "max_balance": "حداکثر موجودی هر کیف پول",
-        "history_page_size": "تعداد تراکنش در تاریخچه",
-        "button_pack_10_enabled": "فروش بسته ۱۰ دکمه با Q Coin",
-        "button_pack_10_price": "قیمت بسته ۱۰ دکمه (Q Coin)",
-        "button_pack_10_duration_days": "مدت اعتبار بسته ۱۰ دکمه (روز)",
-    },
     "advanced_modes": {
         "inline_mode_enabled": "Inline Mode",
         "inline_results_limit": "تعداد نتیجه‌های Inline",
@@ -345,7 +333,3 @@ async def feature_settings_callback(callback: CallbackQuery) -> None:
 # DISCUSSION_SETTINGS_STAGE07
 
 # TELEGRAM_MODES_SETTINGS_STAGE08
-
-# QCOIN_WALLET_STAGE09
-
-# QCOIN_BUTTON_PACK_PANEL_STAGE10

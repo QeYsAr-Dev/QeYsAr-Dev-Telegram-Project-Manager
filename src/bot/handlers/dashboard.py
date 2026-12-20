@@ -53,9 +53,8 @@ DASHBOARD_TEXT = {
             "پلن VIP سی‌روزه: ثبت نامحدود پست و حداکثر ۱۰ دکمه برای هر پست. "
             "ویرایش پروژه‌های قبلی سهمیه روزانه را مصرف نمی‌کند. فعال‌سازی VIP از مسیر Q MEMBER "
             "در این نسخه هنوز متصل نشده است.\n\n"
-            "امنیت کانال: فقط Creator تلگرام می‌تواند کانال را ثبت کند. "
-            "Creator می‌تواند ادمین‌های دارای مجوز ویرایش پیام را "
-            "با دستور /channels تأیید کند."
+            "مدیریت کانال‌ها از بخش Q Diamond انجام می‌شود. "
+            "فقط Creator تلگرام می‌تواند کانال را آنجا ثبت کند و مدیران مجاز را مدیریت کند."
             "\n\nنکته: ربات باید در کانال ادمین و دارای مجوز ویرایش پیام‌ها باشد."
         ),
         "creator": "📢 کانال سازنده\n\nبرای ورود، دکمه کانال سازنده را انتخاب کن.",
@@ -95,9 +94,8 @@ DASHBOARD_TEXT = {
             "30-day VIP: unlimited new posts and up to 10 buttons per post. "
             "Editing existing projects does not consume the daily quota. VIP activation through "
             "Q MEMBER is not connected in this version."
-            "\n\nChannel security: only the Telegram channel Creator can register a channel. "
-            "The Creator can approve channel administrators with "
-            "edit-message permission using /channels."
+            "\n\nChannel management is under Q Diamond. Only the Telegram channel Creator "
+            "can register a channel there and manage approved channel administrators."
             "\n\nNote: The bot must be an administrator with permission to edit channel messages."
         ),
         "creator": "📢 Creator Channel\n\nUse the button below to open the creator channel.",

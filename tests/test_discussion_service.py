@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from pathlib import Path
 
@@ -46,7 +46,7 @@ def test_discussion_settings_can_be_disabled_without_adding_a_new_section(
     store.set("channel_access", "auto_attach_comments_button", False)
 
     assert store.get("channel_access")["auto_attach_comments_button"] is False
-    assert len(store.feature_ids()) == 15
+    assert len(store.feature_ids()) == 14
 
 
 def test_registration_and_list_are_scoped_to_owner_and_registering_user(tmp_path: Path) -> None:

@@ -42,7 +42,7 @@ async def test_only_creator_can_register_channel(tmp_path):
     with pytest.raises(ChannelAccessDenied):
         await service.verify_and_authorize(bot, -100123, 100)
 
-    record = await service.verify_and_authorize(bot, -100123, 101)
+    record = await service.verify_and_authorize(bot, -100123, 101, allow_registration=True)
     assert record["owner_user_id"] == 101
     assert record["manager_user_ids"] == []
 
@@ -78,7 +78,7 @@ async def test_creator_transfer_revokes_all_previous_managers(tmp_path):
         }
     )
 
-    new_record = await service.verify_and_authorize(bot, -100123, 303)
+    new_record = await service.verify_and_authorize(bot, -100123, 303, allow_registration=True)
     assert new_record["owner_user_id"] == 303
     assert new_record["manager_user_ids"] == []
 
@@ -97,3 +97,18 @@ def test_removing_user_deletes_only_their_channel_grants(tmp_path):
     assert owned == [-100123]
     assert store.get(-100456)["manager_user_ids"] == []
     assert store.get(-100123) is None
+
+
+@pytest.mark.asyncio
+async def test_channel_creator_registration_is_explicitly_started_from_qdiamond(tmp_path):
+    store = ChannelOwnershipStore(tmp_path / "channels.json")
+    service = ChannelAccessService(store)
+    bot = FakeBot(statuses={101: ("creator", False)})
+
+    with pytest.raises(ChannelAccessDenied, match="Q Diamond"):
+        await service.verify_and_authorize(bot, -100123, 101)
+
+    record = await service.verify_and_authorize(
+        bot, -100123, 101, allow_registration=True
+    )
+    assert record["owner_user_id"] == 101

@@ -12,11 +12,11 @@ from bot.features.feature_settings_store import (
 )
 
 
-def test_settings_registry_has_fifteen_independent_sections(tmp_path: Path) -> None:
+def test_settings_registry_has_fourteen_independent_sections(tmp_path: Path) -> None:
     store = FeatureSettingsStore(tmp_path)
-    assert len(store.feature_ids()) == 15
+    assert len(store.feature_ids()) == 14
     store.ensure_all()
-    assert len(list(tmp_path.glob("*.json"))) == 15
+    assert len(list(tmp_path.glob("*.json"))) == 14
     assert all(store.get(feature) == spec["defaults"] for feature, spec in FEATURES.items())
 
 
@@ -78,36 +78,6 @@ def test_list_settings_reject_unknown_or_duplicate_media_types(tmp_path: Path) -
         store.set("media_studio", "enabled_types", ["photo", "photo"])
 
 
-def test_qcoin_wallet_can_be_enabled_but_external_payments_remain_out_of_scope(
-    tmp_path: Path,
-) -> None:
-    store = FeatureSettingsStore(tmp_path)
-    enabled = store.set("qcoin", "enabled", True)
-    assert enabled["enabled"] is True
-    assert enabled["transfer_enabled"] is False
-    assert enabled["daily_transfer_limit"] == 0
-
-    assert store.set("advanced_modes", "inline_mode_enabled", True)[
-        "inline_mode_enabled"
-    ] is True
-    assert store.set("advanced_modes", "business_mode_enabled", True)[
-        "business_mode_enabled"
-    ] is True
-    assert store.set("advanced_modes", "secretary_mode_enabled", True)[
-        "secretary_mode_enabled"
-    ] is True
-
-
-def test_qcoin_settings_validate_wallet_and_transfer_limits(tmp_path: Path) -> None:
-    store = FeatureSettingsStore(tmp_path)
-    assert store.set("qcoin", "max_balance", 250000)["max_balance"] == 250000
-    assert store.set("qcoin", "history_page_size", 20)["history_page_size"] == 20
-    with pytest.raises(FeatureSettingsError):
-        store.set("qcoin", "max_balance", 0)
-    with pytest.raises(FeatureSettingsError):
-        store.set("qcoin", "history_page_size", 100)
-
-
 def test_ensure_all_fills_missing_defaults_without_discarding_custom_values(
     tmp_path: Path,
 ) -> None:
@@ -124,5 +94,3 @@ def test_ensure_all_fills_missing_defaults_without_discarding_custom_values(
     assert media["enabled_types"] == ["photo", "video", "document"]
 
 # TELEGRAM_MODES_SETTINGS_TEST_STAGE08
-
-# QCOIN_WALLET_SETTINGS_TEST_STAGE09

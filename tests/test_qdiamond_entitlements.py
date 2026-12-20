@@ -76,6 +76,7 @@ def test_diamond_one_gets_basic_features_and_tier_one_limits(entitlement_context
     assert plan_service.get_feature_limit(1001, "templates", now=NOW) == 5
     assert plan_service.get_feature_limit(1001, "drafts", now=NOW) == 10
     assert plan_service.get_feature_limit(1001, "media_per_message", now=NOW) == 5
+    assert plan_service.get_feature_limit(1001, "buttons_per_message", now=NOW) == 5
 
 
 def test_diamond_two_inherits_tier_one_and_gets_tier_two_features(entitlement_context):
@@ -90,6 +91,7 @@ def test_diamond_two_inherits_tier_one_and_gets_tier_two_features(entitlement_co
     assert plan_service.get_feature_limit(1002, "templates", now=NOW) == 25
     assert plan_service.get_feature_limit(1002, "drafts", now=NOW) == 50
     assert plan_service.get_feature_limit(1002, "media_per_message", now=NOW) == 20
+    assert plan_service.get_feature_limit(1002, "buttons_per_message", now=NOW) == 10
 
 
 def test_diamond_three_has_wildcard_access_and_configured_unlimited_limits(
@@ -102,6 +104,7 @@ def test_diamond_three_has_wildcard_access_and_configured_unlimited_limits(
     assert plan_service.get_feature_limit(1003, "templates", now=NOW) is None
     assert plan_service.get_feature_limit(1003, "drafts", now=NOW) is None
     assert plan_service.get_feature_limit(1003, "media_per_message", now=NOW) == 50
+    assert plan_service.get_feature_limit(1003, "buttons_per_message", now=NOW) == 50
 
 
 def test_expired_tier_returns_to_free_without_deleting_subscription(
@@ -114,6 +117,7 @@ def test_expired_tier_returns_to_free_without_deleting_subscription(
     assert plan_service.get_user_tier(1004, now=NOW) == "free"
     assert not plan_service.has_feature(1004, "rich_message_media", now=NOW)
     assert plan_service.get_feature_limit(1004, "templates", now=NOW) == 0
+    assert plan_service.get_feature_limit(1004, "buttons_per_message", now=NOW) == 0
     assert tiers.get_subscription(1004, now=NOW) is None
     assert "1004" in tiers.subscriptions_path.read_text(encoding="utf-8")
 

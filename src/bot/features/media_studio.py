@@ -26,7 +26,7 @@ DATA_FILE = Path("data/media_assets.json")
 SETTINGS_FILE = Path("data/settings/media_studio.json")
 DEFAULT_SETTINGS = {
     "enabled": True,
-    "enabled_types": ["photo", "video", "document"],
+    "enabled_types": ["photo", "video", "animation", "audio", "voice", "document"],
     "max_assets_per_user": 100,
     "max_media_per_message": 5,
 }
@@ -51,7 +51,16 @@ def _settings() -> dict[str, Any]:
     if not isinstance(value, dict):
         raise FeatureStorageError("Media Studio settings must be a JSON object.")
     settings = {**DEFAULT_SETTINGS, **value}
-    valid_types = {"photo", "video", "document"}
+    # Upgrade only known historical defaults; explicit custom restrictions stay intact.
+    historical_defaults = (
+        ["photo", "video", "document"],
+        ["photo", "video", "animation", "document"],
+    )
+    if settings["enabled_types"] in historical_defaults:
+        settings["enabled_types"] = [
+            "photo", "video", "animation", "audio", "voice", "document"
+        ]
+    valid_types = {"photo", "video", "animation", "audio", "voice", "document"}
     if (
         not isinstance(settings["enabled"], bool)
         or not isinstance(settings["enabled_types"], list)
@@ -74,11 +83,18 @@ def _allowed(user_id: int) -> bool:
 
 
 def _extract(message: Message) -> tuple[str, str, str | None] | None:
+    if message.animation:
+        item = message.animation
+        return "animation", item.file_id, item.file_unique_id
     if message.photo:
         item = message.photo[-1]
         return "photo", item.file_id, item.file_unique_id
     if message.video:
         return "video", message.video.file_id, message.video.file_unique_id
+    if message.audio:
+        return "audio", message.audio.file_id, message.audio.file_unique_id
+    if message.voice:
+        return "voice", message.voice.file_id, message.voice.file_unique_id
     if message.document:
         return "document", message.document.file_id, message.document.file_unique_id
     return None
@@ -112,7 +128,9 @@ def _library_keyboard(items: list[dict[str, Any]], user_id: int) -> InlineKeyboa
 async def media_home(message: Message) -> None:
     user_id = message.from_user.id if message.from_user else 0
     if not _allowed(user_id):
-        await message.answer("کتابخانه رسانه در پلن فعلی شما فعال نیست.")
+        await message.answer(
+            "کتابخانه رسانه در پلن فعلی شما فعال نیست."
+        )
         return
     items = [item for item in _assets() if item.get("owner_id") == user_id]
     await message.answer(
@@ -130,7 +148,8 @@ async def media_add_start(message: Message, state: FSMContext) -> None:
     await state.clear()
     await state.set_state(MediaStates.waiting_for_asset)
     await message.answer(
-        "یک عکس، ویدئو یا فایل ارسال کن تا شناسه Telegram file_id آن ذخیره شود."
+        "عکس، ویدئو، GIF، فایل صوتی، پیام صوتی یا سند ارسال کن "
+        "تا Telegram file_id آن ذخیره شود."
     )
 
 
@@ -139,13 +158,18 @@ async def media_add_receive(message: Message, state: FSMContext) -> None:
     user_id = message.from_user.id if message.from_user else 0
     if not _allowed(user_id):
         await state.clear()
-        await message.answer("دسترسی Media Studio برای پلن فعلی فعال نیست.")
+        await message.answer(
+            "دسترسی Media Studio برای پلن فعلی فعال نیست."
+        )
         return
 
     extracted = _extract(message)
     settings = _settings()
     if not extracted or extracted[0] not in settings["enabled_types"]:
-        await message.answer("نوع فایل پشتیبانی نمی‌شود. عکس، ویدئو یا سند مجاز را ارسال کن.")
+        await message.answer(
+            "نوع فایل پشتیبانی نمی‌شود. "
+            "عکس، ویدئو، GIF، صوت، پیام صوتی یا سند مجاز را ارسال کن."
+        )
         return
 
     kind, file_id, unique_id = extracted
@@ -158,13 +182,18 @@ async def media_add_receive(message: Message, state: FSMContext) -> None:
         "caption": message.caption or "",
         "created_at": datetime.now(UTC).isoformat(),
     }
+    if kind == "audio" and message.audio:
+        if message.audio.title:
+            record["title"] = message.audio.title
+        if message.audio.performer:
+            record["performer"] = message.audio.performer
     result: dict[str, Any] = {"status": "created", "record": record}
 
     def append_asset(current: Any) -> list[dict[str, Any]]:
         if not isinstance(current, list) or any(not isinstance(item, dict) for item in current):
             raise FeatureStorageError(
-            "Media library data is invalid; existing data was not changed."
-        )
+                "Media library data is invalid; existing data was not changed."
+            )
         owned = [item for item in current if item.get("owner_id") == user_id]
         if unique_id and any(item.get("file_unique_id") == unique_id for item in owned):
             existing = next(item for item in owned if item.get("file_unique_id") == unique_id)
@@ -179,13 +208,17 @@ async def media_add_receive(message: Message, state: FSMContext) -> None:
     await state.clear()
     if result["status"] == "duplicate":
         await message.answer(
-            f"این فایل قبلاً در کتابخانه ذخیره شده است. شناسه: {result['record']['id']}"
+            "این فایل قبلاً در کتابخانه ذخیره شده است. "
+            f"شناسه: {result['record']['id']}"
         )
     elif result["status"] == "limit":
-        await message.answer("ظرفیت کتابخانه رسانه شما تکمیل شده است.")
+        await message.answer(
+            "ظرفیت کتابخانه رسانه شما تکمیل شده است."
+        )
     else:
         await message.answer(
-            f"✅ رسانه ذخیره شد. شناسه: {record['id']}\nبرای مدیریت: /media"
+            f"✅ رسانه ذخیره شد. شناسه: {record['id']}\n"
+            "برای مدیریت: /media"
         )
 
 
@@ -200,7 +233,8 @@ async def media_add_callback(callback: CallbackQuery, state: FSMContext) -> None
     await state.clear()
     await state.set_state(MediaStates.waiting_for_asset)
     await callback.message.edit_text(
-        "یک عکس، ویدئو یا سند برای افزودن به کتابخانه ارسال کن."
+        "عکس، ویدئو، GIF، فایل صوتی، پیام صوتی یا سند "
+        "برای افزودن به کتابخانه ارسال کن."
     )
     await callback.answer()
 
@@ -217,8 +251,8 @@ async def media_delete_callback(callback: CallbackQuery) -> None:
     def remove_asset(current: Any) -> list[dict[str, Any]]:
         if not isinstance(current, list) or any(not isinstance(item, dict) for item in current):
             raise FeatureStorageError(
-            "Media library data is invalid; existing data was not changed."
-        )
+                "Media library data is invalid; existing data was not changed."
+            )
         updated = [
             item
             for item in current
@@ -229,7 +263,9 @@ async def media_delete_callback(callback: CallbackQuery) -> None:
 
     updated = update_json(DATA_FILE, [], remove_asset)
     if not result["removed"]:
-        await callback.answer("رسانه پیدا نشد یا متعلق به شما نیست.", show_alert=True)
+        await callback.answer(
+            "رسانه پیدا نشد یا متعلق به شما نیست.", show_alert=True
+        )
         return
     await callback.answer("رسانه حذف شد.")
     if callback.message:
@@ -244,7 +280,9 @@ async def media_delete_callback(callback: CallbackQuery) -> None:
 async def media_settings(message: Message) -> None:
     user_id = message.from_user.id if message.from_user else 0
     if not _allowed(user_id):
-        await message.answer("تنظیمات Media Studio برای پلن فعلی در دسترس نیست.")
+        await message.answer(
+            "تنظیمات Media Studio برای پلن فعلی در دسترس نیست."
+        )
         return
     settings = _settings()
     plan_limit = get_feature_limit(user_id, "media_per_message")
@@ -252,7 +290,9 @@ async def media_settings(message: Message) -> None:
         "⚙️ تنظیمات Media Studio\n"
         f"انواع فعال: {', '.join(settings['enabled_types']) or 'هیچ‌کدام'}\n"
         f"ظرفیت کتابخانه: {settings['max_assets_per_user']} فایل\n"
-        f"سقف تنظیم‌شده رسانه هر پیام: {settings['max_media_per_message']}\n"
+        f"سقف تنظیم‌شده رسانه هر پیام: "
+        f"{settings['max_media_per_message']}\n"
         f"محدودیت پلن: {'نامحدود' if plan_limit is None else plan_limit}\n"
-        "ذخیره‌سازی با Telegram file_id انجام می‌شود؛ فایل‌ها بی‌دلیل دانلود نمی‌شوند."
+        "ذخیره‌سازی با Telegram file_id انجام می‌شود؛ "
+        "فایل‌ها بی‌دلیل دانلود نمی‌شوند."
     )

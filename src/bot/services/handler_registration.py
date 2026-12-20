@@ -7,8 +7,6 @@ from bot.features import (
     feature_settings_panel,
     form_builder,
     media_studio,
-    qcoin_handlers,
-    qcoin_shop_handlers,
     rich_form_handlers,
     rich_media_handlers,
     telegram_modes_handlers,
@@ -29,6 +27,7 @@ from bot.handlers import (
     rich_channel_post,
     rich_html_catalog,
     rich_message_studio,
+    rich_published_posts,
     start,
 )
 
@@ -48,14 +47,13 @@ def register_handlers(
     dispatcher.include_router(rich_form_handlers.router)
     dispatcher.include_router(discussion_handlers.router)
     dispatcher.include_router(telegram_modes_handlers.router)
-    dispatcher.include_router(qcoin_handlers.router)
-    dispatcher.include_router(qcoin_shop_handlers.router)
     dispatcher.include_router(rich_message_studio.router)
     dispatcher.include_router(media_studio.router)
     dispatcher.include_router(form_builder.router)
     dispatcher.include_router(feature_settings_panel.router)
     dispatcher.include_router(rich_channel_post.router)
     dispatcher.include_router(rich_html_catalog.router)
+    dispatcher.include_router(rich_published_posts.router)
 
     # Keep the existing project-registration workflow available.
     dispatcher.include_router(post.router)
@@ -85,7 +83,3 @@ __all__ = [
 ]
 
 # TELEGRAM_MODES_STAGE08
-
-# QCOIN_WALLET_STAGE09
-
-# QCOIN_BUTTON_PACK_STAGE10

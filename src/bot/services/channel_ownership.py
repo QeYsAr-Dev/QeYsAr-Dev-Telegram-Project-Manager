@@ -9,6 +9,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
+from bot.services.qdiamond_tiers import QDiamondTierService, is_owner
+
 DEFAULT_CHANNEL_OWNERSHIP_FILE = Path("data/channel_ownership.json")
 _LOCKS: dict[str, RLock] = {}
 _LOCKS_GUARD = RLock()
@@ -24,6 +26,10 @@ class ChannelNotRegisteredError(ChannelOwnershipError):
 
 class ChannelAccessDenied(ChannelOwnershipError):
     pass
+
+
+class ChannelLimitReached(ChannelAccessDenied):
+    """Raised when a user attempts to register more channels than their tier allows."""
 
 
 class ChannelOwnershipStore:
@@ -109,9 +115,16 @@ class ChannelOwnershipStore:
         owner_user_id: int,
         title: str,
         username: str | None = None,
+        max_channels: int | None = None,
     ) -> dict[str, Any]:
         if chat_id >= 0 or owner_user_id <= 0:
             raise ValueError("Invalid channel or owner ID.")
+        if max_channels is not None and (
+            isinstance(max_channels, bool)
+            or not isinstance(max_channels, int)
+            or max_channels < 0
+        ):
+            raise ValueError("Invalid maximum channel count.")
         now = datetime.now(UTC).isoformat()
         key = self._key(chat_id)
         with self._locked():
@@ -127,6 +140,17 @@ class ChannelOwnershipStore:
                 existing["updated_at"] = now
                 self._write(payload)
                 return json.loads(json.dumps(existing))
+            if max_channels is not None:
+                current_count = sum(
+                    1
+                    for item in payload["channels"].values()
+                    if isinstance(item, dict) and item.get("owner_user_id") == owner_user_id
+                )
+                if current_count >= max_channels:
+                    raise ChannelLimitReached(
+                        f"Your Q Diamond plan allows {max_channels} registered channel(s). "
+                        "Upgrade your plan or remove a channel from Q Diamond > My Channels."
+                    )
             record = {
                 "chat_id": chat_id,
                 "title": title[:255],
@@ -147,15 +171,33 @@ class ChannelOwnershipStore:
         new_owner_user_id: int,
         title: str,
         username: str | None = None,
+        max_channels: int | None = None,
     ) -> dict[str, Any]:
         """A newly verified Telegram creator takes ownership; old managers are revoked."""
         if chat_id >= 0 or new_owner_user_id <= 0:
             raise ValueError("Invalid channel or owner ID.")
+        if max_channels is not None and (
+            isinstance(max_channels, bool)
+            or not isinstance(max_channels, int)
+            or max_channels < 0
+        ):
+            raise ValueError("Invalid maximum channel count.")
         now = datetime.now(UTC).isoformat()
         with self._locked():
             payload = self._read()
             key = self._key(chat_id)
             old = payload["channels"].get(key)
+            if max_channels is not None:
+                current_count = sum(
+                    1
+                    for item in payload["channels"].values()
+                    if isinstance(item, dict) and item.get("owner_user_id") == new_owner_user_id
+                )
+                if current_count >= max_channels:
+                    raise ChannelLimitReached(
+                        f"Your Q Diamond plan allows {max_channels} registered channel(s). "
+                        "Upgrade your plan or remove a channel from Q Diamond > My Channels."
+                    )
             record = {
                 "chat_id": chat_id,
                 "title": title[:255],
@@ -191,6 +233,28 @@ class ChannelOwnershipStore:
             if manager_user_id not in managers:
                 managers.append(manager_user_id)
             record["updated_at"] = datetime.now(UTC).isoformat()
+            self._write(payload)
+
+    def remove_channel(self, chat_id: int, owner_user_id: int) -> None:
+        """Unregister exactly one channel, only when requested by its stored owner."""
+        if (
+            isinstance(owner_user_id, bool)
+            or not isinstance(owner_user_id, int)
+            or owner_user_id <= 0
+            or isinstance(chat_id, bool)
+            or not isinstance(chat_id, int)
+            or chat_id >= 0
+        ):
+            raise ValueError("Invalid channel or owner ID.")
+        with self._locked():
+            payload = self._read()
+            key = self._key(chat_id)
+            record = payload["channels"].get(key)
+            if not isinstance(record, dict):
+                raise ChannelNotRegisteredError("Channel is not registered.")
+            if record.get("owner_user_id") != owner_user_id:
+                raise ChannelAccessDenied("Only the registered channel owner can remove it.")
+            del payload["channels"][key]
             self._write(payload)
 
     def remove_manager(self, chat_id: int, owner_user_id: int, manager_user_id: int) -> None:
@@ -242,7 +306,8 @@ class ChannelOwnershipStore:
                 for item in channels
                 if isinstance(item, dict)
                 and (
-                    item.get("owner_user_id") == user_id
+                    is_owner(user_id)
+                    or item.get("owner_user_id") == user_id
                     or (
                         isinstance(item.get("manager_user_ids"), list)
                         and user_id in item.get("manager_user_ids", [])
@@ -279,15 +344,27 @@ class ChannelOwnershipStore:
 class ChannelAccessService:
     """Per-operation live Telegram checks for bot, creator and approved admins."""
 
-    def __init__(self, store: ChannelOwnershipStore | None = None) -> None:
+    def __init__(
+        self,
+        store: ChannelOwnershipStore | None = None,
+        tiers: QDiamondTierService | None = None,
+    ) -> None:
         self.store = store or ChannelOwnershipStore()
+        self.tiers = tiers or QDiamondTierService()
 
     @staticmethod
     def _status(member: Any) -> str:
         status = getattr(member, "status", "")
         return str(getattr(status, "value", status))
 
-    async def verify_and_authorize(self, bot: Any, chat_id: int, user_id: int) -> dict[str, Any]:
+    async def verify_and_authorize(
+        self,
+        bot: Any,
+        chat_id: int,
+        user_id: int,
+        *,
+        allow_registration: bool = False,
+    ) -> dict[str, Any]:
         try:
             chat = await bot.get_chat(chat_id=chat_id)
             if getattr(chat.type, "value", chat.type) != "channel":
@@ -316,18 +393,28 @@ class ChannelAccessService:
 
         if status == "creator":
             if record is None:
+                if not allow_registration:
+                    raise ChannelAccessDenied(
+                        "Register this channel first from Q Diamond > My Channels."
+                    )
                 return self.store.register_creator(
                     chat_id=chat_id,
                     owner_user_id=user_id,
                     title=title,
                     username=username,
+                    max_channels=self.tiers.get_limit(user_id, "channels"),
                 )
             if record.get("owner_user_id") != user_id:
+                if not allow_registration:
+                    raise ChannelAccessDenied(
+                        "Transfer this channel registration from Q Diamond > My Channels."
+                    )
                 return self.store.transfer_to_creator(
                     chat_id=chat_id,
                     new_owner_user_id=user_id,
                     title=title,
                     username=username,
+                    max_channels=self.tiers.get_limit(user_id, "channels"),
                 )
             return record
 
@@ -362,6 +449,20 @@ class ChannelAccessService:
                 "register the channel again."
             )
 
+        # The Q BUTTON platform owner may manage HTML posts only when Telegram
+        # confirms both live edit and posting rights for this channel.
+        if is_owner(user_id):
+            if (
+                status == "administrator"
+                and bool(getattr(member, "can_edit_messages", False))
+                and bool(getattr(member, "can_post_messages", False))
+            ):
+                return record
+            raise ChannelAccessDenied(
+                "The Q BUTTON owner must be a channel administrator with "
+                "can_edit_messages and can_post_messages permissions."
+            )
+
         managers = record.get("manager_user_ids", [])
         if not isinstance(managers, list):
             raise ChannelAccessDenied("Stored channel manager data is invalid.")
@@ -391,7 +492,7 @@ class ChannelAccessService:
             )
             if not bot_can_post:
                 raise ChannelAccessDenied(
-                    "The bot must be a channel administrator with can_post_messages permission."
+                    "The bot must be an administrator with can_post_messages permission."
                 )
 
             member = await bot.get_chat_member(chat_id=chat_id, user_id=user_id)
@@ -403,24 +504,16 @@ class ChannelAccessService:
             ) from exc
 
         status = self._status(member)
-        title = str(getattr(chat, "title", "") or chat_id)
-        username = getattr(chat, "username", None)
         record = self.store.get(chat_id)
 
         if status == "creator":
             if record is None:
-                return self.store.register_creator(
-                    chat_id=chat_id,
-                    owner_user_id=user_id,
-                    title=title,
-                    username=username,
+                raise ChannelAccessDenied(
+                    "Register this channel first from Q Diamond > My Channels."
                 )
             if record.get("owner_user_id") != user_id:
-                return self.store.transfer_to_creator(
-                    chat_id=chat_id,
-                    new_owner_user_id=user_id,
-                    title=title,
-                    username=username,
+                raise ChannelAccessDenied(
+                    "Transfer this channel registration from Q Diamond > My Channels."
                 )
             return record
 
@@ -454,6 +547,18 @@ class ChannelAccessService:
             raise ChannelAccessDenied(
                 "Channel ownership changed. The new Telegram creator must "
                 "register the channel again."
+            )
+
+        # The configured Q BUTTON owner can publish to registered channels,
+        # but only with live Telegram channel-admin posting permission.
+        if is_owner(user_id):
+            if status == "administrator" and bool(
+                getattr(member, "can_post_messages", False)
+            ):
+                return record
+            raise ChannelAccessDenied(
+                "The Q BUTTON owner must be a channel administrator with "
+                "can_post_messages permission."
             )
 
         managers = record.get("manager_user_ids", [])

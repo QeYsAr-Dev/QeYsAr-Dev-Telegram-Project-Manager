@@ -20,10 +20,16 @@ from bot.services.channel_ownership import (
 )
 from bot.services.language_service import LanguageService
 from bot.services.plan_service import is_qdiamond_active
+from bot.services.rich_html_media import (
+    MAX_RICH_HTML_ATTACHMENTS,
+    extract_rich_html_media,
+    send_rich_html_media,
+)
 from bot.services.rich_html_validation import (
     validate_rich_html,
 )
 from bot.services.rich_message_service import build_rich_message
+from bot.services.rich_published_posts import RichPublishedPostError, RichPublishedPostStore
 from bot.states import RichChannelPostStates
 
 router = Router()
@@ -32,6 +38,13 @@ logger = logging.getLogger(__name__)
 
 def _language(user_id: int) -> str:
     return LanguageService().get_language(user_id) or "fa"
+
+
+def _has_rich_html_access(user_id: int) -> bool:
+    """The configured Q BUTTON owner can test HTML without a paid subscription."""
+    from bot.services.qdiamond_tiers import is_owner
+
+    return is_owner(user_id) or is_qdiamond_active(user_id)
 
 
 def _locked_text(language: str) -> str:
@@ -82,6 +95,13 @@ def _draft_keyboard(language: str) -> InlineKeyboardMarkup:
                     text="✅ تأیید و انتشار" if language == "fa" else "✅ Confirm and publish",
                     callback_data="richpost:confirm",
                     style="success",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="📎 افزودن رسانه" if language == "fa" else "📎 Attach media",
+                    callback_data="richpost:media:add",
+                    style="primary",
                 )
             ],
             [
@@ -138,7 +158,8 @@ def _format_help(language: str) -> str:
             "<p><b>نمونه:</b></p>"
             f"<pre>{sample}</pre>"
             "<p>تگ‌ها باید درست بسته شوند. ویژگی‌های HTML و لینک‌های نامعتبر رد می‌شوند. "
-            "حداکثر حجم ورودی ۳۲۷۶۸ بایت است.</p>"
+            "حداکثر حجم ورودی ۳۲۷۶۸ بایت است. "
+            "برای مدیریت پست‌های منتشرشده /richposts را اجرا کن.</p>"
         )
     return (
         "<h2>✍️ HTML message composer</h2>"
@@ -167,7 +188,7 @@ async def _begin_picker(
             else "Please use this tool in the bot's private chat."
         )
         return
-    if not is_qdiamond_active(user_id):
+    if not _has_rich_html_access(user_id):
         await message.answer(_locked_text(language))
         return
 
@@ -240,7 +261,7 @@ async def choose_rich_post_channel(callback: CallbackQuery, state: FSMContext) -
             else "This tool is available only in a private chat."
         )
         return
-    if not is_qdiamond_active(user_id):
+    if not _has_rich_html_access(user_id):
         await callback.message.answer(_locked_text(language))
         return
 
@@ -278,7 +299,7 @@ async def receive_rich_post_html(message: Message, state: FSMContext) -> None:
         return
     user_id = message.from_user.id
     language = _language(user_id)
-    if not is_qdiamond_active(user_id):
+    if not _has_rich_html_access(user_id):
         await state.clear()
         await message.answer(_locked_text(language))
         return
@@ -322,8 +343,182 @@ async def receive_rich_post_html(message: Message, state: FSMContext) -> None:
         )
         return
 
-    await state.update_data(html_content=html_content)
+    current_data = await state.get_data()
+    media_items = current_data.get("media_items", [])
+    if not isinstance(media_items, list):
+        media_items = []
+    await state.update_data(html_content=html_content, media_items=media_items)
     await state.set_state(RichChannelPostStates.waiting_for_confirmation)
+
+
+
+
+async def _clear_media_preview(bot, chat_id: int, message_ids: list) -> None:
+    """Remove temporary media preview messages from the private composer chat."""
+    for message_id in message_ids:
+        if isinstance(message_id, bool) or not isinstance(message_id, int):
+            continue
+        try:
+            await bot.delete_message(chat_id=chat_id, message_id=message_id)
+        except TelegramAPIError:
+            logger.debug("Unable to remove temporary rich media preview %s.", message_id)
+
+def _media_keyboard(language: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ پایان افزودن رسانه" if language == "fa" else "✅ Done attaching media",
+                    callback_data="richpost:media:done",
+                    style="success",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="❌ لغو" if language == "fa" else "❌ Cancel",
+                    callback_data="richpost:cancel",
+                    style="danger",
+                )
+            ],
+        ]
+    )
+
+
+@router.callback_query(
+    RichChannelPostStates.waiting_for_confirmation,
+    F.data == "richpost:media:add",
+)
+async def begin_rich_post_media(callback: CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, Message):
+        return
+    language = _language(callback.from_user.id)
+    if not _has_rich_html_access(callback.from_user.id):
+        await state.clear()
+        await callback.message.answer(_locked_text(language))
+        return
+    await state.set_state(RichChannelPostStates.waiting_for_media)
+    prompt = (
+        "عکس، ویدئو، GIF، فایل صوتی، ویس یا سند را ارسال کن. "
+        "حداکثر ۱۰ رسانه؛ سپس «پایان افزودن رسانه» را بزن."
+        if language == "fa"
+        else (
+            "Send photos, videos, GIFs, audio, voice messages or documents "
+            "(up to 10), then press Done."
+        )
+    )
+    await callback.message.edit_text(
+        rich_message=build_rich_message(f"<p>{prompt}</p>", language),
+        reply_markup=_media_keyboard(language),
+    )
+
+
+@router.message(RichChannelPostStates.waiting_for_media)
+async def receive_rich_post_media(message: Message, state: FSMContext) -> None:
+    if message.from_user is None or not _is_private(message):
+        return
+    language = _language(message.from_user.id)
+    item = extract_rich_html_media(message)
+    if item is None:
+        await message.answer(
+            (
+                "این نوع فایل پشتیبانی نمی‌شود؛ رسانه را به‌صورت عکس، ویدئو، "
+                "GIF، صوت، ویس یا سند بفرست."
+            )
+            if language == "fa"
+            else "Unsupported media. Send a photo, video, GIF, audio, voice message or document."
+        )
+        return
+    data = await state.get_data()
+    attachments = data.get("media_items", [])
+    if not isinstance(attachments, list):
+        attachments = []
+    if len(attachments) >= MAX_RICH_HTML_ATTACHMENTS:
+        await message.answer(
+            f"حداکثر {MAX_RICH_HTML_ATTACHMENTS} رسانه قابل افزودن است."
+            if language == "fa"
+            else f"You can attach up to {MAX_RICH_HTML_ATTACHMENTS} media items."
+        )
+        return
+    attachments.append(item)
+    await state.update_data(media_items=attachments)
+    await message.answer(
+        (
+            f"رسانه {len(attachments)} از {MAX_RICH_HTML_ATTACHMENTS} اضافه شد. "
+            "برای ادامه، رسانه بعدی را بفرست یا «پایان افزودن رسانه» را بزن."
+        )
+        if language == "fa"
+        else (
+            f"Media {len(attachments)} of {MAX_RICH_HTML_ATTACHMENTS} attached. "
+            "Send another item or press Done."
+        )
+    )
+
+
+@router.callback_query(
+    RichChannelPostStates.waiting_for_media,
+    F.data == "richpost:media:done",
+)
+async def finish_rich_post_media(callback: CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    if not isinstance(callback.message, Message):
+        return
+    language = _language(callback.from_user.id)
+    data = await state.get_data()
+    html_content = data.get("html_content")
+    attachments = data.get("media_items", [])
+    if not isinstance(html_content, str) or not html_content.strip():
+        await state.clear()
+        await callback.message.answer(
+            "پیش‌نویس HTML پیدا نشد؛ دوباره /richpost را اجرا کن."
+            if language == "fa"
+            else "HTML draft not found. Start /richpost again."
+        )
+        return
+    await state.set_state(RichChannelPostStates.waiting_for_confirmation)
+    count = len(attachments) if isinstance(attachments, list) else 0
+    suffix = (
+        f"\n<p>📎 رسانه‌های پیوست‌شده: {count}</p>"
+        if language == "fa"
+        else f"\n<p>📎 Attached media: {count}</p>"
+    )
+    await callback.message.edit_text(
+        rich_message=build_rich_message(html_content + suffix, language),
+        reply_markup=_draft_keyboard(language),
+    )
+
+    previous_preview_ids = data.get("media_preview_message_ids", [])
+    if isinstance(previous_preview_ids, list):
+        await _clear_media_preview(
+            callback.bot,
+            callback.message.chat.id,
+            previous_preview_ids,
+        )
+
+    preview_ids = []
+    if isinstance(attachments, list) and attachments:
+        try:
+            preview_messages = await send_rich_html_media(
+                callback.bot,
+                callback.message.chat.id,
+                attachments,
+                return_all=True,
+            )
+            preview_ids = [
+                item.message_id
+                for item in preview_messages
+                if isinstance(getattr(item, "message_id", None), int)
+                and not isinstance(item.message_id, bool)
+            ]
+        except (TelegramAPIError, ValueError, TypeError):
+            logger.exception("Unable to display rich media draft preview.")
+            await callback.message.answer(
+                "پیش‌نمایش رسانه‌ها نمایش داده نشد؛ می‌توانی دوباره تلاش کنی یا انتشار را ادامه بدهی."
+                if language == "fa"
+                else "Media preview could not be displayed. You can retry or continue publishing."
+            )
+
+    await state.update_data(media_preview_message_ids=preview_ids)
 
 
 @router.callback_query(
@@ -335,7 +530,7 @@ async def edit_rich_post(callback: CallbackQuery, state: FSMContext) -> None:
     if not isinstance(callback.message, Message):
         return
     language = _language(callback.from_user.id)
-    if not is_qdiamond_active(callback.from_user.id):
+    if not _has_rich_html_access(callback.from_user.id):
         await state.clear()
         await callback.message.answer(_locked_text(language))
         return
@@ -354,6 +549,15 @@ async def edit_rich_post(callback: CallbackQuery, state: FSMContext) -> None:
 @router.callback_query(F.data == "richpost:cancel")
 async def cancel_rich_post(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
+    data = await state.get_data()
+    if isinstance(callback.message, Message):
+        preview_ids = data.get("media_preview_message_ids", [])
+        if isinstance(preview_ids, list):
+            await _clear_media_preview(
+                callback.bot,
+                callback.message.chat.id,
+                preview_ids,
+            )
     await state.clear()
     if not isinstance(callback.message, Message):
         return
@@ -396,7 +600,7 @@ async def confirm_rich_post(callback: CallbackQuery, state: FSMContext) -> None:
         return
     user_id = callback.from_user.id
     language = _language(user_id)
-    if not is_qdiamond_active(user_id):
+    if not _has_rich_html_access(user_id):
         await state.clear()
         await callback.message.answer(_locked_text(language))
         return
@@ -419,6 +623,14 @@ async def confirm_rich_post(callback: CallbackQuery, state: FSMContext) -> None:
         )
         return
 
+    preview_ids = data.get("media_preview_message_ids", [])
+    if isinstance(preview_ids, list):
+        await _clear_media_preview(
+            callback.bot,
+            callback.message.chat.id,
+            preview_ids,
+        )
+
     try:
         html_content = validate_rich_html(html_content)
         record = await ChannelAccessService().verify_can_post(
@@ -430,7 +642,35 @@ async def confirm_rich_post(callback: CallbackQuery, state: FSMContext) -> None:
             chat_id=chat_id,
             rich_message=build_rich_message(html_content, language),
         )
-    except (ChannelAccessDenied, ValueError, TypeError) as exc:
+        attachments = data.get("media_items", [])
+        published_message_ids = []
+        main_message_id = getattr(sent, "message_id", None)
+        if isinstance(main_message_id, int) and not isinstance(main_message_id, bool):
+            published_message_ids.append(main_message_id)
+        if attachments:
+            if not isinstance(attachments, list):
+                raise ValueError("Invalid media attachment list.")
+            media_messages = await send_rich_html_media(
+                callback.bot, chat_id, attachments, return_all=True
+            )
+            published_message_ids.extend(
+                item.message_id
+                for item in media_messages
+                if isinstance(getattr(item, "message_id", None), int)
+                and not isinstance(item.message_id, bool)
+            )
+        if isinstance(main_message_id, int) and not isinstance(main_message_id, bool):
+            RichPublishedPostStore().save(
+                chat_id=chat_id,
+                message_id=main_message_id,
+                author_user_id=user_id,
+                html_content=html_content,
+                message_ids=published_message_ids or [main_message_id],
+                attachments=attachments if isinstance(attachments, list) else [],
+                channel_title=str(record.get("title") or ""),
+                channel_username=record.get("username"),
+            )
+    except (ChannelAccessDenied, RichPublishedPostError, ValueError, TypeError) as exc:
         await callback.message.answer(f"⛔ {exc}")
         return
     except TelegramAPIError:

@@ -29,7 +29,10 @@ DEFAULT_PLANS: dict[str, Any] = {
                 "rich_message_buttons",
                 "rich_message_preview",
             ],
-            "limits": {"templates": 5, "drafts": 10, "media_per_message": 5},
+            "limits": {
+                "templates": 5, "drafts": 10, "media_per_message": 5,
+                "buttons_per_message": 5, "channels": 3,
+            },
         },
         "diamond_2": {
             "enabled": True,
@@ -45,14 +48,23 @@ DEFAULT_PLANS: dict[str, Any] = {
                 "rich_message_templates",
                 "rich_message_forms",
             ],
-            "limits": {"templates": 25, "drafts": 50, "media_per_message": 20},
+            "limits": {
+                "templates": 25, "drafts": 50, "media_per_message": 20,
+                "buttons_per_message": 10, "channels": 10,
+            },
         },
         "diamond_3": {
             "enabled": True,
             "duration_days": 30,
             "price": None,
             "features": ["*"],
-            "limits": {"templates": None, "drafts": None, "media_per_message": 50},
+            "limits": {
+                "templates": None,
+                "drafts": None,
+                "media_per_message": 50,
+                "buttons_per_message": 50,
+                "channels": None,
+            },
         },
     },
 }
@@ -134,6 +146,28 @@ class QDiamondTierService:
             plans = data.get("plans")
             if not isinstance(plans, dict):
                 raise TierStorageError("Invalid plans configuration.")
+
+            # Backfill new channel/button entitlements on existing installations
+            # without overwriting owner-customized prices, features, or limits.
+            changed = False
+            for tier, default_plan in DEFAULT_PLANS["plans"].items():
+                plan = plans.get(tier)
+                if not isinstance(plan, dict):
+                    plan = json.loads(json.dumps(default_plan))
+                    plans[tier] = plan
+                    changed = True
+                limits = plan.get("limits")
+                if not isinstance(limits, dict):
+                    limits = {}
+                    plan["limits"] = limits
+                    changed = True
+                for limit_name in ("channels", "buttons_per_message"):
+                    if limit_name not in limits:
+                        limits[limit_name] = default_plan["limits"][limit_name]
+                        changed = True
+
+            if changed:
+                self._write(self.plans_path, data)
             return data
 
     def save_plans(self, plans: dict[str, Any]) -> None:
@@ -442,21 +476,75 @@ class QDiamondTierService:
                     allowed.update(str(value) for value in features)
         return "*" in allowed or feature in allowed
 
+    def update_plan_limit(
+        self,
+        tier: str,
+        limit_name: str,
+        limit: int | None,
+    ) -> dict[str, Any]:
+        """Update a supported per-tier quota without changing other plan settings.
+
+        ``None`` means unlimited and zero disables new usage. Existing drafts,
+        attachments and channel registrations are never deleted when a limit drops.
+        """
+        maxima = {
+            "channels": 1000,
+            "buttons_per_message": 50,
+            "media_per_message": 50,
+        }
+        if tier not in ("diamond_1", "diamond_2", "diamond_3"):
+            raise ValueError("Invalid Q Diamond tier.")
+        if limit_name not in maxima:
+            raise ValueError("Unsupported Q Diamond limit.")
+        if limit is not None and (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 0 <= limit <= maxima[limit_name]
+        ):
+            raise ValueError(
+                f"{limit_name} must be between 0 and {maxima[limit_name]}, or None."
+            )
+        plans = self.get_plans()["plans"]
+        plan = plans.get(tier)
+        if not isinstance(plan, dict):
+            raise TierStorageError("Plan configuration is missing.")
+        limits = plan.setdefault("limits", {})
+        if not isinstance(limits, dict):
+            raise TierStorageError("Invalid plan limits configuration.")
+        limits[limit_name] = limit
+        self.save_plans(plans)
+        return dict(plan)
+
+    def update_channel_limit(self, tier: str, limit: int | None) -> dict[str, Any]:
+        """Backward-compatible channel-limit updater."""
+        return self.update_plan_limit(tier, "channels", limit)
+
     def get_limit(
         self, user_id: int, limit_name: str, *, now: datetime | None = None
     ) -> int | None:
+        """Return exact channel/media/button quotas and inherited catalog quotas."""
         if is_owner(user_id):
             return None
         tier = self.get_tier(user_id, now=now)
         if tier == "free":
-            return 0
+            return 1 if limit_name == "channels" else 0
         plans = self.get_plans()["plans"]
+        if limit_name in {"channels", "buttons_per_message", "media_per_message"}:
+            limits = plans.get(tier, {}).get("limits", {})
+            if not isinstance(limits, dict) or limit_name not in limits:
+                return 0
+            value = limits[limit_name]
+            if value is None:
+                return None
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise TierStorageError(f"Invalid limit: {limit_name}")
+            return value
         limits: list[int | None] = []
         for name, rank in TIER_ORDER.items():
             if rank and rank <= TIER_ORDER[tier]:
                 value = plans.get(name, {}).get("limits", {}).get(limit_name)
                 if value is not None:
-                    if not isinstance(value, int) or value < 0:
+                    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                         raise TierStorageError(f"Invalid limit: {limit_name}")
                     limits.append(value)
                 elif limit_name in plans.get(name, {}).get("limits", {}):
